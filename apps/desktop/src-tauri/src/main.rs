@@ -310,6 +310,7 @@ fn main() {
             live_sessions,
             approve_session,
             send_handoff,
+            stop_handoff,
             recent_handoffs,
             set_preference,
             copy_text,
@@ -421,7 +422,11 @@ fn build_tray_menu(app: &AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
                     .as_ref()
                     .map(|r| format_duration(r.duration_ms))
                     .unwrap_or_default();
-                let status = if o.ok { "✓" } else { "✕" };
+                let status = match (o.ok, o.stopped) {
+                    (true, _) => "✓",
+                    (_, true) => "■",
+                    _ => "✕",
+                };
                 let label = format!("{dur} · {} · {} {status}", o.agent_name, o.action_id);
                 Ok(Box::new(MenuItem::with_id(
                     app,
@@ -1367,6 +1372,12 @@ async fn send_handoff(
         );
     }));
 
+    // Listed before the palette hears the id, so a Stop can never miss it.
+    let running = {
+        let running = state.lock().running.clone();
+        running.begin(&handoff_id, request.cancel.clone())
+    };
+
     // The palette's activity section shows the *rendered* prompt size as a
     // real measurement (the prompt is built here, in Rust — the frontend
     // never guesses). Byte length (`len()`), so the frontend's "KB" label is
@@ -1382,6 +1393,7 @@ async fn send_handoff(
     );
 
     let outcome = tauri::async_runtime::spawn_blocking(move || {
+        let _running = running;
         handover_daemon::execute_handoff(agent, request, stream, handoff_id)
     })
     .await
@@ -1391,6 +1403,14 @@ async fn send_handoff(
     state.lock().history.record(outcome.clone());
     rebuild_tray_menu(&app);
     Ok(outcome)
+}
+
+/// Stops a running handoff. The pending `send_handoff` then returns with
+/// whatever had arrived. False when it already finished.
+#[tauri::command]
+fn stop_handoff(state: tauri::State<SharedDaemon>, id: String) -> bool {
+    let running = state.lock().running.clone();
+    running.stop(&id)
 }
 
 #[tauri::command]

@@ -139,6 +139,7 @@ pub fn execute_handoff(
         Err(e) => (None, Some(humanize_agent_error(&e))),
     };
     let ok = receipt.as_ref().map(|r| r.ok).unwrap_or(false);
+    let stopped = receipt.as_ref().is_some_and(|r| r.stopped);
     // A failed send must NEVER carry an empty error: the outcome panel and
     // the history render `error`, and "nothing" reads as a silent crash.
     // Order: a recognized live-owner refusal gets its plain-language
@@ -147,7 +148,9 @@ pub fn execute_handoff(
     // invariant even for an agent that reports failure with no detail.
     if error.is_none() {
         if let Some(r) = receipt.as_ref() {
-            if !r.ok {
+            if stopped {
+                error = Some(r.detail.clone());
+            } else if !r.ok {
                 error = Some(failure_error_message(&agent.meta().name, r));
             }
         }
@@ -163,6 +166,7 @@ pub fn execute_handoff(
     SendOutcome {
         id,
         ok,
+        stopped,
         agent_id: agent.meta().id,
         agent_name: agent.meta().name,
         action_id: request.action.id.clone(),
@@ -247,6 +251,54 @@ mod tests {
             stopped: false,
             session_id: None,
         }
+    }
+
+    struct StoppedAgent;
+
+    impl handover_core::agent::Agent for StoppedAgent {
+        fn meta(&self) -> handover_core::agent::AgentMeta {
+            handover_core::agent::AgentMeta {
+                id: "a".into(),
+                name: "An Agent".into(),
+                description: String::new(),
+                kind: "command".into(),
+                config_summary: None,
+                compat: None,
+                demo: false,
+            }
+        }
+
+        fn detect(&self) -> Result<handover_core::agent::AgentStatus, AgentError> {
+            unreachable!("not needed to send")
+        }
+
+        fn send(
+            &self,
+            _: &AgentRequest,
+            _: Option<handover_core::agent::OutputSink>,
+        ) -> Result<SendReceipt, AgentError> {
+            // Output that would otherwise be explained as a refusal.
+            let text = "Session abc already has a live owner (pid 1)";
+            Ok(SendReceipt {
+                stopped: true,
+                ..receipt(false, "Stopped", Some(text))
+            })
+        }
+    }
+
+    #[test]
+    fn a_stopped_handoff_is_not_reported_as_a_failure() {
+        let request = AgentRequest {
+            capture: Capture::text(handover_core::capture::SourceKind::Manual, "x", None),
+            action: handover_core::action::builtin_actions().remove(0),
+            prompt: "x".into(),
+            session: None,
+            cancel: Default::default(),
+        };
+        let outcome = execute_handoff(Arc::new(StoppedAgent), request, None, "h".into());
+        assert!(outcome.stopped);
+        assert!(!outcome.ok);
+        assert_eq!(outcome.error.as_deref(), Some("Stopped"));
     }
 
     #[test]
