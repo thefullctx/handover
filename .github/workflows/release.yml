@@ -128,13 +128,18 @@ jobs:
             echo
             echo "Universal macOS build — runs on Apple Silicon and Intel."
             echo
+            # What changed, written by hand in the release pull request.
+            if [ -f ".github/release-notes/$TAG.md" ]; then
+              cat ".github/release-notes/$TAG.md"
+              echo
+            fi
             echo "### Install"
             echo
             echo "1. Download and unzip the asset."
             echo "2. Drag **Handover.app** into your Applications folder."
-            echo "3. First launch warns that the developer cannot be verified — this"
-            echo "   build is **not** signed with a Developer ID. Right-click the app"
-            echo "   and choose **Open**, then confirm. One-time step."
+            echo "3. Open it once. macOS blocks it, because this build is **not** signed"
+            echo "   with a Developer ID. Go to System Settings → Privacy & Security and"
+            echo "   click **Open Anyway**. One-time step."
             echo
             echo "Removing that warning entirely requires signing and notarizing with an"
             echo "Apple Developer certificate, which this project does not currently do."
