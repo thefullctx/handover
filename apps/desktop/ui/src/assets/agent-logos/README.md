@@ -10,6 +10,7 @@ works fully offline. All files are small (16–20px display size).
 | `hermes.png` | Hermes Agent (Nous Research) | `https://hermes-agent.nousresearch.com/icon.png` |
 | `omp-icon.svg` | Oh My Pi (omp) | `assets/icon.svg` from [can1357/oh-my-pi](https://github.com/can1357/oh-my-pi) |
 | `droid.svg` | Droid (Factory) | `https://docs.factory.ai/favicon.svg` |
+| `opencode.svg` | OpenCode | `services/site/public/brand/files/opencode-logo-dark-square.svg` from the MIT-licensed [anomalyco/opencode](https://github.com/anomalyco/opencode) |
 
 Logos are keyed by agent **id** in `Icons.tsx` (`AGENT_LOGO`); any other
 configured agent falls back to Handover's neutral local-agent icon.

@@ -1067,6 +1067,8 @@ describe("palette — first-run onboarding (teach by doing)", () => {
     expect(screen.queryByRole("button", { name: "Add OpenCode" })).not.toBeInTheDocument();
     expect(welcome).toHaveTextContent("OpenCode");
     expect(welcome).not.toHaveTextContent("Oh My Pi");
+    // OpenCode's own logo, not the neutral icon. Only light marks get the dark tile.
+    expect(welcome.querySelector("img.agent-logo-tile")).toHaveAttribute("src", expect.stringMatching(/svg/));
   });
 
   it("leads to Settings when no agent was found", async () => {

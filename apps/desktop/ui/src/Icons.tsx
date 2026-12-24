@@ -67,11 +67,12 @@ const AGENT_LOGO: Record<string, string> = {
   hermes: new URL("./assets/agent-logos/hermes.png", import.meta.url).href,
   omp: new URL("./assets/agent-logos/omp-icon.svg", import.meta.url).href,
   droid: new URL("./assets/agent-logos/droid.svg", import.meta.url).href,
+  opencode: new URL("./assets/agent-logos/opencode.svg", import.meta.url).href,
 };
 
 /** Agents whose logo is drawn light-on-transparent (needs a dark tile in
  *  both themes so the mark stays visible). */
-const LOGO_DARK_TILE: ReadonlySet<string> = new Set(["omp"]);
+const LOGO_DARK_TILE: ReadonlySet<string> = new Set(["omp", "opencode"]);
 
 /** An agent's official brand logo, or a neutral fallback icon. */
 export function AgentLogo({
