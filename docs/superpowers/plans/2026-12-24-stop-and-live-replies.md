@@ -38,9 +38,9 @@
 - `AgentRequest.cancel: CancelToken`; `SendReceipt.stopped: bool` (serde default false)
 - `run_command(config, command, request: &AgentRequest, session, stream)`
 
-- [ ] Tests in `generic_command.rs`: `stop_ends_the_command_and_keeps_its_output` (`printf partial; sleep 30`; returns in under 2 s, `stopped`, `!ok`, stdout `partial`, detail `Stopped`); `stop_forces_a_command_that_ignores_the_polite_signal` (`trap '' TERM`; returns in 2 to 4 s); `stop_ends_background_children_holding_the_pipe`; `a_request_stopped_before_it_starts_never_runs`.
-- [ ] Test in `session_agent.rs`: `a_stopped_resume_does_not_start_a_fresh_session`.
-- [ ] See them fail, implement, see them pass, commit.
+- [x] Tests in `generic_command.rs`: `stop_ends_the_command_and_keeps_its_output` (`printf partial; sleep 30`; returns in under 2 s, `stopped`, `!ok`, stdout `partial`, detail `Stopped`); `stop_forces_a_command_that_ignores_the_polite_signal` (`trap '' TERM`; returns in 2 to 4 s); `stop_ends_background_children_holding_the_pipe`; `a_request_stopped_before_it_starts_never_runs`.
+- [x] Test in `session_agent.rs`: `a_stopped_resume_does_not_start_a_fresh_session`.
+- [x] See them fail, implement, see them pass, commit.
 
 ### Task 2: Live text from Claude Code
 
@@ -53,10 +53,10 @@
 
 Used only when a live sink is present, so the CLI and HTTP paths run today's command.
 
-- [ ] Parser tests: deltas joined; a line split anywhere; two text blocks separated by a blank line; subagent text skipped (`parent_tool_use_id`); the `result` text is the final reply; without one, the accumulated text is; non-JSON lines pass through; hook and system lines are dropped.
-- [ ] Command tests: plain and resume commands get flags; a custom `--output-format`, a pipe, another program do not.
-- [ ] End-to-end test with a fake `claude` script on disk: the sink gets text only, the receipt holds the final reply and session id, and over 64 KB of hook lines do not crowd the reply out.
-- [ ] See them fail, implement, see them pass, commit.
+- [x] Parser tests: deltas joined; a line split anywhere; two text blocks separated by a blank line; subagent text skipped (`parent_tool_use_id`); the `result` text is the final reply; without one, the accumulated text is; non-JSON lines pass through; hook and system lines are dropped.
+- [x] Command tests: plain and resume commands get flags; a custom `--output-format`, a pipe, another program do not.
+- [x] End-to-end test with a fake `claude` script on disk: the sink gets text only, the receipt holds the final reply and session id, and over 64 KB of hook lines do not crowd the reply out.
+- [x] See them fail, implement, see them pass, commit.
 
 ### Task 3: Stop by id, outcome, 30 minutes
 
@@ -67,8 +67,8 @@ Used only when a live sink is present, so the CLI and HTTP paths run today's com
 - `Daemon.running: RunningHandoffs`; `SendOutcome.stopped: bool`
 - Tauri command `stop_handoff(id: String) -> bool`
 
-- [ ] Tests: stopping a known id cancels, an unknown or finished id returns false; a stopped outcome has `stopped`, `!ok`, error `Stopped`; built-in limits are 1800.
-- [ ] See them fail, implement, see them pass, commit. The tray shows `■` for stopped.
+- [x] Tests: stopping a known id cancels, an unknown or finished id returns false; a stopped outcome has `stopped`, `!ok`, error `Stopped`; built-in limits are 1800.
+- [x] See them fail, implement, see them pass, commit. The tray shows `■` for stopped.
 
 ### Task 4: Stop and live text in the chat
 
@@ -76,11 +76,11 @@ Used only when a live sink is present, so the CLI and HTTP paths run today's com
 
 **Interfaces:** `stopHandoff(id: string): Promise<boolean>`; `PendingSend.reply: string` (stdout only), `PendingSend.stopping: boolean`; `SendOutcome.stopped?: boolean`; `ChatView` prop `onStop`.
 
-- [ ] Tests: live stdout shows as the reply and stderr does not; Stop calls `stop_handoff` with the id; Stop before the id is known is sent when it arrives; a stopped turn keeps its text and says "Stopped", not an error; no notification; history says "Stopped".
-- [ ] See them fail, implement, see them pass, commit.
+- [x] Tests: live stdout shows as the reply and stderr does not; Stop calls `stop_handoff` with the id; Stop before the id is known is sent when it arrives; a stopped turn keeps its text and says "Stopped", not an error; no notification; history says "Stopped".
+- [x] See them fail, implement, see them pass, commit.
 
 ### Task 5: Docs and full check
 
-- [ ] Update `docs/usage.md`, `docs/configuration.md`, `docs/status.md`, `ARCHITECTURE.md`, `CHANGELOG.md`.
-- [ ] fmt, clippy `-D warnings`, all Rust and UI tests, lint, build, smoke test.
-- [ ] Real run: a Claude Code reply arrives in pieces, and Stop ends a real one.
+- [x] Update `docs/usage.md`, `docs/configuration.md`, `docs/status.md`, `ARCHITECTURE.md`, `CHANGELOG.md`.
+- [x] fmt, clippy `-D warnings`, all Rust and UI tests, lint, build, smoke test.
+- [x] Real run: a Claude Code reply arrives in pieces, and Stop ends a real one.
