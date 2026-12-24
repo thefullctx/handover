@@ -24,6 +24,7 @@ import {
   openSettingsWindow,
   readDroppedFiles,
   sendHandoff,
+  stopHandoff,
 } from "./lib/tauri";
 import type {
   Action,
@@ -495,13 +496,14 @@ export default function App() {
       unlisteners.push(fn)
     );
     listen<{ id: string; stream: string; chunk: string }>("handoff:output", (e) => {
-      const { id, chunk } = e.payload;
+      const { id, stream, chunk } = e.payload;
       const at = Date.now();
       patchPending(
         (t) => t.pending?.handoffId === id,
         (p) => ({
           ...p,
           live: (p.live + chunk).slice(-500_000),
+          reply: stream === "stdout" ? (p.reply + chunk).slice(-500_000) : p.reply,
           firstChunkAt: p.firstChunkAt ?? at,
           lastChunkAt: at,
         })
@@ -512,6 +514,9 @@ export default function App() {
       (e) => {
         const { id, agent_id, prompt_len } = e.payload;
         const agentId = agent_id ?? chatAgentIdRef.current;
+        // Stop was pressed before there was an id to stop.
+        const pending = agentId ? threadsRef.current[agentId]?.pending : null;
+        if (pending?.stopping && pending.handoffId === null) void stopHandoff(id);
         patchPending(
           (t) => t.agent.id === agentId && t.pending?.handoffId === null,
           (p) => ({ ...p, handoffId: id, promptBytes: prompt_len })
@@ -634,6 +639,8 @@ export default function App() {
           firstChunkAt: null,
           lastChunkAt: null,
           live: "",
+          reply: "",
+          stopping: false,
         },
       }));
       await new Promise<void>((r) => requestAnimationFrame(() => r()));
@@ -675,7 +682,7 @@ export default function App() {
           promptBytes: t.pending?.promptBytes ?? null,
           firstResponseMs: t.pending ? firstResponseMs(t.pending) : null,
         };
-        const adopted = res.ok ? res.session_id : null;
+        const adopted = res.ok || res.stopped ? res.session_id : null;
         return {
           ...t,
           turns: [...t.turns, turn],
@@ -691,12 +698,22 @@ export default function App() {
         const firstLine = replySnippet(res);
         const replyBit = firstLine ? ` - ${truncate(firstLine, 140)}` : "";
         notify("Handover", `${res.agent_name} completed${dur}${replyBit}`);
-      } else {
+      } else if (!res.stopped) {
         notify("Handover — handoff failed", failureMessage(res));
       }
     },
     [payload, notify, patchThread]
   );
+
+  const stopChat = useCallback(() => {
+    const pending = threadsRef.current[chatAgentIdRef.current ?? ""]?.pending;
+    if (!pending || pending.stopping) return;
+    patchPending(
+      (t) => t.pending === pending,
+      (p) => ({ ...p, stopping: true })
+    );
+    if (pending.handoffId) void stopHandoff(pending.handoffId);
+  }, [patchPending]);
 
   const chooseAgent = useCallback(
     ({ agent, session }: PickerItem) => {
@@ -1262,6 +1279,9 @@ export default function App() {
                   approvalNote?.agentId === chatAgent.id ? approvalNote.result : null
                 }
                 onSend={(t) => void sendChatMessage(t)}
+                liveReply={cleanReply(pendingSend?.reply ?? "")}
+                stopping={pendingSend?.stopping ?? false}
+                onStop={stopChat}
               />
             )}
 

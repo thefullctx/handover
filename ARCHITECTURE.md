@@ -165,8 +165,8 @@ in-session. Two deliberate design points:
   every handoff is in its result panel, opened from *Recent handoffs* (shown in full,
   with **Copy prompt**).
 
-Failures render in-thread; while a message is in flight the reply area shows only a thinking
-animation, and the finished reply replaces it.
+Failures render in-thread; while a message is in flight the reply area shows a thinking
+animation until the first reply text, then the text as it arrives; the finished reply replaces it.
 
 ### Generic command agent
 
@@ -232,9 +232,13 @@ a quiet phase timeline inside a collapsible **Activity** section, next to real
 measurements: prompt size (measured in Rust), time to first response and output volume
 (measured from the event stream). Nothing here is estimated or animated on a timer; a stat
 that has not been observed yet renders as `—`, not `0`. The in-flight reply area shows a live
-elapsed timer and a thinking animation only — streamed text (progress, thoughts, partial
-reply) feeds the measurements and the collapsed activity output, never the thread. Escape dismisses the palette but never cancels a
-handoff in flight.
+elapsed timer and the reply so far (stdout, cleaned like a finished reply); stderr feeds only the
+measurements and the collapsed activity output. Claude Code is run with `stream-json` while the
+palette is watching, and `claude_stream.rs` turns its events back into text inside the pipe reader,
+before the output cap, so nothing downstream sees JSON. Escape dismisses the palette but never cancels a
+handoff in flight; **Stop** does. Each running handoff is listed by id in `RunningHandoffs`, and
+`stop_handoff` sets the `CancelToken` its request carries. `run_command` then sends SIGTERM to the
+process group, SIGKILL after 2 seconds, and returns a receipt with `stopped` set.
 
 **Each exchange owns its own panel.** The live panel belongs to the turn in flight; when
 that handoff completes, its two stream-only measurements are snapshotted onto the turn
@@ -540,7 +544,7 @@ green/red/amber, a mono detail on the right — `working`, `session · <time>`,
 sub-lines) directly above `ChatView` (threaded chat that resumes the agent's live
 session, composer opens clean — the clipboard is never read, only dropped text/files
 pre-fill it — `Enter` sends / `Shift+Enter` newline, inline Approve/Deny for blocked
-sessions, and a thinking-only in-flight reply — no streamed text in the thread). Picking an agent
+sessions, a live in-flight reply, and Stop). Picking an agent
 swaps the thread in place; there is no separate landing screen (`ChatHome` was removed).
 `ResultPanel`, `HistoryList`, `WelcomeOverlay`, `ShortcutSheet` and `ErrorState`
 round out the rest, all over a typed IPC layer (`lib/tauri.ts`), with a design-token CSS

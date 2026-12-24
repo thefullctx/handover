@@ -86,17 +86,18 @@ function HistoryRow({
     >
       <button
         type="button"
-        className={`history-status ${o.ok ? "ok" : "fail"}`}
+        className={`history-status ${o.ok ? "ok" : o.stopped ? "stopped" : "fail"}`}
         title="Open result"
         aria-label={`Open result of ${o.id}`}
         onClick={() => onOpen(o)}
         data-testid={`history-open-${o.id}`}
       >
-        <Icon name={o.ok ? "check" : "close"} size={12} />
+        <Icon name={o.ok ? "check" : o.stopped ? "stop" : "close"} size={12} />
       </button>
       <span className="history-main">
         <span className="history-line">
           {o.action_id} · {o.agent_name}
+          {o.stopped && " · Stopped"}
         </span>
         <span className="history-snippet">{truncate(replySnippet(o), 90) || "—"}</span>
       </span>

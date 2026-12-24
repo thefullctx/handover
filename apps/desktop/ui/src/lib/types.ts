@@ -156,6 +156,8 @@ export interface SendOutcome {
   /** Stable, session-unique id (e.g. `handoff-3`). */
   id: string;
   ok: boolean;
+  /** The user stopped it: `ok` is false, but it is not a failure. */
+  stopped?: boolean;
   agent_id: string;
   agent_name: string;
   action_id: string;
@@ -207,8 +209,12 @@ export interface PendingSend {
   promptBytes: number | null;
   firstChunkAt: number | null;
   lastChunkAt: number | null;
-  /** Raw output streamed so far. */
+  /** Raw output streamed so far, the agent's logs included. */
   live: string;
+  /** The reply streamed so far. */
+  reply: string;
+  /** The user pressed Stop and the agent hasn't ended yet. */
+  stopping: boolean;
 }
 
 /** One agent's conversation. Outlives the chat view while a reply is due. */

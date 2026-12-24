@@ -118,6 +118,9 @@ impl ClaudeStream {
         if event["parent_tool_use_id"].is_string() {
             return;
         }
+        if let Some(id) = event["session_id"].as_str() {
+            self.session_id = Some(id.to_string());
+        }
         match event["type"].as_str() {
             Some("stream_event") => {
                 let inner = &event["event"];
@@ -136,7 +139,6 @@ impl ClaudeStream {
                     .as_str()
                     .filter(|r| !r.is_empty())
                     .map(Into::into);
-                self.session_id = event["session_id"].as_str().map(Into::into);
             }
             _ => {}
         }
@@ -232,6 +234,14 @@ mod tests {
         assert_eq!(stream.push(last), "");
         assert_eq!(stream.finish(), "", "the result repeats text already shown");
         assert_eq!(stream.reply(), "Done.");
+        assert_eq!(stream.session_id(), Some("abc"));
+    }
+
+    #[test]
+    fn the_session_is_known_before_the_answer_is() {
+        // A stopped request never reaches its result event.
+        let mut stream = ClaudeStream::default();
+        stream.push("{\"type\":\"system\",\"subtype\":\"init\",\"session_id\":\"abc\"}\n");
         assert_eq!(stream.session_id(), Some("abc"));
     }
 

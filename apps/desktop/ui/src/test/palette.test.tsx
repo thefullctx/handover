@@ -35,6 +35,7 @@ const tauri = vi.hoisted(() => {
       capture: unknown,
       sessionId?: unknown
     ) => invoke("send_handoff", { actionId, agentId, capture, sessionId: sessionId ?? null }),
+    stopHandoff: (id: string) => invoke("stop_handoff", { id }),
     hidePalette: () => invoke("hide_palette"),
     copyText: (text: string) => invoke("copy_text", { text }),
     openUrl: (url: string) => invoke("open_url", { url }),
@@ -529,7 +530,7 @@ describe("palette — chat with an agent (verbatim, session-aware)", () => {
     expect(document.querySelectorAll(".chat-message")).toHaveLength(1);
   });
 
-  it("shows only the thinking state while a message is in flight", async () => {
+  it("shows the reply as it is written", async () => {
     const pending = deferred<unknown>();
     const user = await renderApp(makePayload(), [], { send_handoff: pending.promise });
     await chooseAgent(user, /Codex/);
@@ -547,14 +548,9 @@ describe("palette — chat with an agent (verbatim, session-aware)", () => {
     await waitFor(() =>
       expect(screen.getByTestId("chat-activity-output-volume")).toHaveTextContent("15 B")
     );
-    const thinking = within(inflight).getByTestId("chat-thinking");
-    expect(thinking).toHaveTextContent("Thinking…");
-    expect(thinking).not.toHaveTextContent(/Working through/);
-    const activity = within(inflight).getByTestId("chat-activity");
-    expect(activity).not.toHaveAttribute("open");
-    expect(within(inflight).getByText(/Working through/).closest('[data-testid="chat-activity"]')).toBe(
-      activity
-    );
+    expect(within(inflight).getByTestId("chat-live")).toHaveTextContent("Working through");
+    expect(within(inflight).queryByTestId("chat-thinking")).not.toBeInTheDocument();
+    expect(within(inflight).getByTestId("chat-activity")).not.toHaveAttribute("open");
 
     pending.resolve(makeOutcome());
     await waitFor(() => expect(screen.queryByTestId("chat-inflight")).not.toBeInTheDocument());
@@ -577,6 +573,92 @@ describe("palette — chat with an agent (verbatim, session-aware)", () => {
     await waitFor(() => expect(screen.getByTestId("chat")).toBeInTheDocument());
     expect(screen.getByText(/Say hello to Hermes/)).toBeInTheDocument();
     expect(within(screen.getByTestId("chat-thread")).queryByText(/Fixed the panic/)).not.toBeInTheDocument();
+  });
+});
+
+describe("palette — stop and live replies", () => {
+  async function sendPending(outcome: Promise<unknown>) {
+    const user = await renderApp(makePayload(), [], {
+      send_handoff: outcome,
+      stop_handoff: true,
+      notify_result: null,
+    });
+    await chooseAgent(user, /Codex/);
+    await user.click(screen.getByLabelText("Chat message"));
+    await user.keyboard("what's next{Enter}");
+    await screen.findByTestId("chat-inflight");
+    return user;
+  }
+  const started = () =>
+    tauri.listeners["handoff:started"]({
+      payload: { id: "handoff-7", agent_id: "codex", prompt_len: 9 },
+    });
+  const output = (stream: string, chunk: string) =>
+    tauri.listeners["handoff:output"]({ payload: { id: "handoff-7", stream, chunk } });
+  const stops = () => tauri.invoke.mock.calls.filter((c) => c[0] === "stop_handoff");
+  const stopped = (stdout: string) =>
+    makeOutcome({
+      ok: false,
+      stopped: true,
+      agent_id: "codex",
+      agent_name: "Codex",
+      error: "Stopped",
+      receipt: { ok: false, detail: "Stopped", duration_ms: 3000, stdout, stderr: "log noise" },
+    });
+
+  it("does not mix the agent's log output into the live reply", async () => {
+    const pending = deferred<unknown>();
+    await sendPending(pending.promise);
+    started();
+    output("stderr", "loading model");
+    await waitFor(() =>
+      expect(screen.getByTestId("chat-activity-output")).toHaveTextContent("loading model")
+    );
+    expect(screen.queryByTestId("chat-live")).not.toBeInTheDocument();
+    expect(screen.getByTestId("chat-thinking")).toBeInTheDocument();
+    pending.resolve(makeOutcome());
+    await waitFor(() => expect(screen.queryByTestId("chat-inflight")).not.toBeInTheDocument());
+  });
+
+  it("stops the request and keeps what had arrived", async () => {
+    const pending = deferred<unknown>();
+    const user = await sendPending(pending.promise);
+    started();
+    output("stdout", "Half an answ");
+    await screen.findByTestId("chat-live");
+    await user.click(screen.getByRole("button", { name: "Stop Codex" }));
+    expect(stops()).toEqual([["stop_handoff", { id: "handoff-7" }]]);
+    expect(screen.getByRole("button", { name: "Stop Codex" })).toBeDisabled();
+
+    pending.resolve(stopped("Half an answ"));
+    await waitFor(() => expect(screen.queryByTestId("chat-inflight")).not.toBeInTheDocument());
+    const thread = screen.getByTestId("chat-thread");
+    expect(within(thread).getByTestId("chat-reply")).toHaveTextContent("Half an answ");
+    expect(within(thread).getByTestId("chat-stopped")).toHaveTextContent("Stopped");
+    expect(thread.querySelector(".chat-text.error")).toBeNull();
+    expect(tauri.invoke.mock.calls.filter((c) => c[0] === "notify_result")).toHaveLength(0);
+  });
+
+  it("stops a request whose id was not known yet as soon as it is", async () => {
+    const pending = deferred<unknown>();
+    const user = await sendPending(pending.promise);
+    await user.click(screen.getByRole("button", { name: "Stop Codex" }));
+    expect(stops()).toHaveLength(0);
+    started();
+    await waitFor(() => expect(stops()).toEqual([["stop_handoff", { id: "handoff-7" }]]));
+    pending.resolve(stopped(""));
+    await waitFor(() => expect(screen.getByTestId("chat-stopped")).toBeInTheDocument());
+    expect(screen.queryByTestId("chat-reply")).not.toBeInTheDocument();
+  });
+
+  it("lists a stopped handoff as stopped, not failed", async () => {
+    const user = await renderApp(makePayload(), [{ ...stopped(""), id: "handoff-7" }]);
+    await user.click(screen.getByRole("button", { name: "Recent handoffs" }));
+    const row = await screen.findByTestId("history-handoff-7");
+    expect(row).toHaveTextContent("Stopped");
+    expect(row.querySelector(".history-status.fail")).toBeNull();
+    await user.click(row);
+    expect(await screen.findByRole("heading", { name: "Stopped" })).toBeInTheDocument();
   });
 });
 

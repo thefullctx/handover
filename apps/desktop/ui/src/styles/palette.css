@@ -783,6 +783,12 @@ html.is-mac .palette-card {
 }
 
 /* Smooth circular Tahoe thinking dots */
+.chat-stopped {
+  margin: 4px 0 0;
+  color: var(--text-secondary);
+  font-size: 12px;
+}
+
 .chat-thinking {
   display: inline-flex;
   align-items: center;
@@ -1128,6 +1134,11 @@ html.is-mac .palette-card {
   color: var(--success);
 }
 
+.result-badge.stopped {
+  background: var(--fill, rgba(127, 127, 127, 0.14));
+  color: var(--text-secondary);
+}
+
 .result-badge.fail {
   background: var(--error-soft);
   border: 0.5px solid rgba(255, 69, 58, 0.40);
@@ -1342,6 +1353,10 @@ html.is-mac .palette-card {
 .history-status.ok {
   color: var(--success);
   background: var(--success-soft);
+}
+
+.history-status.stopped {
+  color: var(--text-secondary);
 }
 
 .history-status.fail {

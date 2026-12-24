@@ -20,7 +20,7 @@ kind = "command"
 command = "hermes --prompt \"{PROMPT}\""
 description = "Local coding agent"
 working_dir = "~/Projects"
-timeout_secs = 300
+timeout_secs = 1800
 
 [[agents]]
 id = "claude"
@@ -35,6 +35,11 @@ Placeholder behavior:
 - `{PROMPT_FILE}` — replaced with the path to a temp file containing the prompt (for agents
   that accept a file).
 - If the command contains neither placeholder, the prompt is piped on stdin.
+
+For a plain `claude -p …` command, the palette adds
+`--output-format stream-json --include-partial-messages --verbose` when it runs it, so the reply
+can be shown as it is written. Your config is not changed, and the CLI runs the command as is.
+Set your own `--output-format`, or use a pipe or redirect, and nothing is added.
 
 ### Adding an agent
 
@@ -56,8 +61,8 @@ The desktop app has a built-in agent list — no config editing needed. Open
    - **id** — lowercase letters, digits and dashes (e.g. `hermes`); used by preferences and the CLI.
    - **Command** — how to invoke the agent, using `{PROMPT}` / `{PROMPT_FILE}` / stdin (see placeholder behavior above).
    - **Description / Working directory / Timeout (seconds)** — optional but recommended. Give
-     long-running agents (Hermes, Codex, OpenCode, …) a generous timeout (`300`+); the default
-     is 120s.
+     long-running agents (Hermes, Codex, OpenCode, …) a generous timeout (`1800`, what agents
+     added from the list get); the default is 120s. You can stop a running request at any time.
 3. **Save agent** — it is persisted to `config.toml` and available immediately, no restart.
 
 First-run onboarding includes the same list: detected agents appear right in
@@ -144,7 +149,7 @@ resume_command = "codex exec resume {SESSION} \"{PROMPT}\""
 # permission_marker = "[permission]"
 # approval_channel = "tty"        # "tty" | "tmux" | "agent" (agent unimplemented)
 # approval_target = "/dev/ttys002"  # set automatically by `handover attach`
-timeout_secs = 300
+timeout_secs = 1800
 ```
 
 ### Local API token

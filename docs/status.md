@@ -10,6 +10,7 @@ Implemented and verified end-to-end:
 - ✅ Standardized Capture object (drag-and-drop text/files, CLI/API captures) — the palette is chat-first and sends messages verbatim; the clipboard is never read
 - ✅ Generic command agent adapter (`{PROMPT}`, `{PROMPT_FILE}`, stdin) + registry
 - ✅ Concurrent agent stdout/stderr drain, output caps, process-group timeout (Unix)
+- ✅ Stop a running handoff from its chat, keeping the partial reply and the session
 - ✅ Chat delivers messages verbatim into the resumed session (`ask` template, no preamble) — the composer opens clean, dropped text/files pre-fill it, and nothing sends without an explicit `Enter`
 - ✅ Live handoff feedback: stream-derived phase timeline (sending context → agent responding →
   wrapping up), per-turn collapsible activity (each exchange reports its own
@@ -41,9 +42,9 @@ Implemented and verified end-to-end:
   the palette and `handover approve` in the CLI
 - ✅ Live chat in the palette: threaded conversation that resumes the SAME session (explicit
   `session_id` on every message), messages delivered verbatim (no action preamble — the
-  exact text you type is exactly what the agent receives), thinking animation until the
-  finished reply, Markdown replies, and the exact prompt one step away in Recent handoffs
-- ✅ 224 Rust unit tests + 97 Vitest/Testing Library tests covering the keyboard-first flows
+  exact text you type is exactly what the agent receives), replies shown as they
+  are written when the agent streams them (Claude Code), Markdown replies, and the exact prompt one step away in Recent handoffs
+- ✅ 242 Rust unit tests + 101 Vitest/Testing Library tests covering the keyboard-first flows
   and the session/approval/chat/activity layers; `cargo clippy --workspace --all-targets` is
   warning-free (enforced in CI — see [.github/workflows/ci.yml](../.github/workflows/ci.yml))
 - ✅ Production Content Security Policy (never disabled); prompt temp-cache dir overridable with `HANDOVER_PROMPT_CACHE_DIR` for sandboxed CI

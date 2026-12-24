@@ -29,6 +29,11 @@ interface Props {
   approving?: boolean;
   approvalNote?: ApprovalResult | null;
   onSend: (text: string) => void;
+  /** The reply so far, while the agent is still writing it. */
+  liveReply?: string;
+  /** Stop was pressed and the agent hasn't ended yet. */
+  stopping?: boolean;
+  onStop?: () => void;
 }
 
 function turnActivity(turn: ChatTurn): HandoffActivity | null {
@@ -116,6 +121,9 @@ export default function ChatView({
   approving = false,
   approvalNote,
   onSend,
+  liveReply = "",
+  stopping = false,
+  onStop,
 }: Props) {
   const [text, setText] = useState("");
   const editorRef = useRef<HTMLTextAreaElement>(null);
@@ -151,6 +159,13 @@ export default function ChatView({
     }
   }, [turns.length, sending]);
 
+  // Follow a reply as it grows, unless the user scrolled up to read.
+  const followRef = useRef(true);
+  useEffect(() => {
+    const el = scrollRef.current;
+    if (el && liveReply && followRef.current) el.scrollTop = el.scrollHeight;
+  }, [liveReply]);
+
   const copyReply = (i: number, reply: string) => {
     if (!reply) return;
     void copyText(reply);
@@ -167,7 +182,15 @@ export default function ChatView({
 
   return (
     <div className="chat" data-testid="chat">
-      <div className="chat-thread" ref={scrollRef} data-testid="chat-thread">
+      <div
+        className="chat-thread"
+        ref={scrollRef}
+        data-testid="chat-thread"
+        onScroll={(e) => {
+          const el = e.currentTarget;
+          followRef.current = el.scrollHeight - el.scrollTop - el.clientHeight < 40;
+        }}
+      >
         {blocked && (
           <div className="chat-approval" data-testid="chat-approval">
             <ApprovalCard
@@ -190,7 +213,8 @@ export default function ChatView({
         {turns.map((turn, i) => {
           const mine = turn.outcome.capture?.content.text ?? captureSnippet(turn.outcome.capture ?? null);
           const reply = cleanReply(turn.outcome.receipt?.stdout ?? "");
-          const ok = turn.outcome.ok;
+          const stopped = !!turn.outcome.stopped;
+          const ok = turn.outcome.ok || stopped;
           const turnAct = turnActivity(turn);
           const latest = i === turns.length - 1 && !sending;
           return (
@@ -206,7 +230,7 @@ export default function ChatView({
                     <div className="chat-md" data-testid="chat-reply">
                       <Markdown text={truncate(reply, 8000)} />
                     </div>
-                  ) : (
+                  ) : stopped ? null : (
                     <p className="chat-text muted">
                       The agent finished without returning text output.
                     </p>
@@ -229,6 +253,11 @@ export default function ChatView({
                       </details>
                     )}
                   </>
+                )}
+                {stopped && (
+                  <p className="chat-stopped" data-testid="chat-stopped">
+                    Stopped
+                  </p>
                 )}
                 <div className="reply-meta" data-testid={`reply-meta-${i}`}>
                   <span className="reply-info">
@@ -283,19 +312,37 @@ export default function ChatView({
               </div>
             </div>
             <div className="chat-reply working">
-              <span className="chat-thinking" data-testid="chat-thinking">
-                <span className="thinking-dots" aria-hidden="true">
-                  <span />
-                  <span />
-                  <span />
+              {liveReply ? (
+                <div className="chat-md" data-testid="chat-live">
+                  <Markdown text={liveReply} />
+                </div>
+              ) : (
+                <span className="chat-thinking" data-testid="chat-thinking">
+                  <span className="thinking-dots" aria-hidden="true">
+                    <span />
+                    <span />
+                    <span />
+                  </span>
+                  Thinking…
                 </span>
-                Thinking…
-              </span>
+              )}
               <div className="reply-meta">
                 <span className="reply-info">
                   <span className="status-dot ok" />
                   {agent.name} is working{elapsed > 0 ? ` · ${elapsed}s` : ""}
                 </span>
+                {onStop && (
+                  <button
+                    type="button"
+                    className="reply-btn"
+                    aria-label={`Stop ${agent.name}`}
+                    disabled={stopping}
+                    onClick={onStop}
+                  >
+                    <Icon name="stop" size={12} />
+                    {stopping ? "Stopping…" : "Stop"}
+                  </button>
+                )}
                 {activity && <ActivitySection activity={activity} testId="chat-activity" />}
               </div>
             </div>

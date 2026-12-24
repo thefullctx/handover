@@ -44,7 +44,7 @@ The target is 2–3 keystrokes from seeing a problem to a successful handoff.
 5. The chat opens right inside the palette, resuming the agent's live session
    when it has one. `Enter` sends your message verbatim.
 6. A thinking animation shows while the agent works, then its reply lands in the
-   thread. After the first time it's
+   thread. **Stop** ends it early. After the first time it's
    `⌘⇧A → Enter`.
 
 Everything runs locally. Nothing is uploaded anywhere unless the agent you choose does so.

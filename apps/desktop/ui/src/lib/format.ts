@@ -239,6 +239,7 @@ export function actionVerb(actionId: string): string {
 
 /** Outcome-oriented title for the completed result, e.g. "Fix analysis completed". */
 export function outcomeTitle(o: SendOutcome): string {
+  if (o.stopped) return "Stopped";
   if (!o.ok) return "Handoff failed";
   switch (o.action_id) {
     case "fix":

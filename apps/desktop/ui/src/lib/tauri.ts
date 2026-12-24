@@ -52,6 +52,11 @@ export function sendHandoff(
   });
 }
 
+/** Stops a running handoff; its `sendHandoff` then resolves as stopped. */
+export function stopHandoff(id: string): Promise<boolean> {
+  return invoke<boolean>("stop_handoff", { id });
+}
+
 export function rememberPreference(actionId: string, agentId: string): Promise<void> {
   return invoke("set_preference", { actionId, agentId });
 }

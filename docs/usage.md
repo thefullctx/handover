@@ -29,9 +29,9 @@
 - **Chat** — the composer opens clean (the clipboard is never captured; dropped text/files
   pre-fill it, editable, never sent silently): `Enter` sends verbatim (`Shift+Enter` is a
   newline), and every message resumes the same session so the agent keeps the
-  conversation context. While waiting you see only a quiet thinking animation, then the
-  finished reply; progress text, thoughts and CLI banners the agent prints along the way
-  are never shown in the thread. Replies are formatted (lists, code blocks with **Copy**,
+  conversation context. While waiting you see a quiet thinking animation, then the reply:
+  word by word when the agent writes it that way (Claude Code does), otherwise all at once.
+  Log lines and CLI banners are never shown in the thread. Replies are formatted (lists, code blocks with **Copy**,
   links that open in your browser). Hover a reply for **Copy**, **Retry** (sends the same
   message again) and **Activity**; on the newest reply they are always shown. The exact
   prompt each handoff sent is in its result panel under *Recent handoffs*.
@@ -44,12 +44,15 @@ Agents — so next time you can usually go straight through: `⌘⇧A → Enter 
 You are never left wondering what happened after the handoff:
 
 - **Sending** — the in-flight turn shows a quiet thinking animation and a live elapsed timer
-  (`Codex is working · 12s`); the reply appears once the agent finishes. You can leave while you
+  (`Codex is working · 12s`), then the reply as it arrives. You can leave while you
   wait: go back to the list, chat with another agent, or press the hotkey, and the reply is in that
   agent's chat when you return. The raw output
   stream is under **Activity** if you want it. Press `esc` twice
   (chat → list → closed) to dismiss the palette — the handoff keeps running and a **native macOS notification** still fires on
   completion (the banner belongs to Handover; clicking it activates the app, not Script Editor).
+- **Stop** — ends the agent's work, including anything it started. It gets two seconds to finish
+  cleanly, then it is closed. Text that had arrived stays in the chat, marked *Stopped*, and the
+  session is kept, so you can carry on with a new message.
 - **Activity** — every exchange carries its own collapsible **Activity** section (in the line
   under the reply) holding the raw agent output plus a phase
   timeline (Sending context → Agent responding → Wrapping up) and real measurements: the rendered

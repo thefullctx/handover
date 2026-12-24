@@ -33,13 +33,14 @@ export default function ResultPanel({
   const stdout = cleanReply(outcome.receipt?.stdout ?? "");
   const stderr = outcome.receipt?.stderr?.trim() ?? "";
   const dur = outcome.receipt ? fmtDuration(outcome.receipt.duration_ms) : "—";
-  const ok = outcome.ok;
+  // What had arrived before a stop is still an answer worth reading.
+  const ok = outcome.ok || !!outcome.stopped;
 
   return (
     <div className="result-panel" data-testid="result-panel">
       <div className="result-head">
-        <div className={`result-badge ${ok ? "ok" : "fail"}`}>
-          <Icon name={ok ? "check" : "close"} size={17} />
+        <div className={`result-badge ${outcome.stopped ? "stopped" : ok ? "ok" : "fail"}`}>
+          <Icon name={outcome.stopped ? "stop" : ok ? "check" : "close"} size={17} />
         </div>
         <div className="result-meta">
           <h2 className="result-title">{outcomeTitle(outcome)}</h2>
