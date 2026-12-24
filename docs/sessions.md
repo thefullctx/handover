@@ -4,9 +4,7 @@ Handover is also a *window onto* your agents, not just a door into them. When an
 stores its sessions on disk, Handover discovers them **from filenames + mtimes only** and
 shows you where the work is:
 
-- **Status**: the dropdown groups agents under **Running now** — an agent appears there
-  only while its **process is actually running** (or its session is actively writing), never
-  merely because a session file exists. The
+- **Status**: The
   palette says what each agent is doing: *Needs you* when parked at a permission prompt,
   *Working*, *Ready* with the session a send would continue, or *Unavailable* when its model
   provider can't be reached. Labels refresh live while the palette is open.

@@ -972,10 +972,10 @@ export default function App() {
                   onChat={() => chatFrom(outcome)}
                   onAskAgain={() => {
                     chatFrom(outcome);
-                    setChatDraft(() => askedText(outcome));
+                    setChatDraft((d) => mergeDrafts(d, askedText(outcome)));
                   }}
                   onAnotherAgent={() => {
-                    setHomeDraft(askedText(outcome));
+                    setHomeDraft(mergeDrafts(homeDraftRef.current, askedText(outcome)));
                     showHome();
                   }}
                 />

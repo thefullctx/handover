@@ -970,6 +970,15 @@ describe("palette — history and completion actions", () => {
     expect(box()).toHaveValue("panic: something exploded");
   });
 
+  it("keeps an unsent message when a result is reused", async () => {
+    const user = await renderApp(makePayload(), [makeOutcome()]);
+    await user.type(box(), "half a thought");
+    await user.keyboard("{Meta>}y{/Meta}");
+    await user.click(await screen.findByTestId("history-handoff-1"));
+    await user.click(await screen.findByRole("button", { name: "Another agent" }));
+    expect(box()).toHaveValue("half a thought\npanic: something exploded");
+  });
+
   it("opens with Command-Y, searches, and opens a result from the keyboard", async () => {
     const other = makeOutcome({
       id: "handoff-2",

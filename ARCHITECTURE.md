@@ -162,7 +162,7 @@ in-session. Two deliberate design points:
   "I don't see any new context in your message" instead of conversationally.
 - **Transparency**: nothing the agent receives is hidden. The thread shows just what
   you typed (dropped context already sits in that text); the exact rendered prompt of
-  every handoff is in its result panel, opened from *Recent handoffs* (shown in full,
+  every handoff is in its result panel, opened from History (shown in full,
   with **Copy prompt**).
 
 Failures render in-thread; while a message is in flight the reply area shows a thinking
@@ -248,14 +248,12 @@ they are never stored stale. Time to first response is the reason any of this is
 all: it only exists during the stream and cannot be recovered from the outcome afterwards.
 One global panel was wrong here — it made turn 1 report turn 2's numbers.
 
-**Reading a turn.** Your message is plain right-aligned text in the secondary colour — no
-bubble, no label. The reply is rendered as
+**Reading a turn.** Your message is a blue bubble on the right that scrolls when it is long. The reply is rendered as
 Markdown (`lib/markdown.tsx`: paragraphs, headings, lists, quotes, fenced code with Copy,
 inline code, bold, italic, links) by building React elements directly, never raw HTML, so
 agent output cannot inject markup. Links open through the `open_url` command, which accepts
 only `http(s)` URLs and is called only on a click. Under each reply one quiet line (agent ·
-time · duration, **Copy**, **Retry**, **Activity**) appears on hover or focus and always on
-the newest reply; Retry re-sends the same text into the same session.
+time · duration, **Copy**, **Ask again**, **Activity**) is always shown; Ask again re-sends the same text into the same session.
 
 Completed handoffs land in the same thread, outcome-first in shape — the agent's answer as
 readable text, raw stdout/stderr and the prompt in expandable details — and the full
@@ -314,7 +312,7 @@ probe instead of silently falling back to a stale config default. The endpoint i
 every ~30s — so switching a session between providers mid-flight is followed within a couple
 of status polls — and probed with a sub-second TCP connect whose verdict is cached ~10s;
 unrecognized setups fail open. Results:
-`AgentStatus.provider_down` (amber dot + reason in the dropdown) and a **fail-fast refusal**
+`AgentStatus.provider_down` (*Unavailable* and the reason in the list) and a **fail-fast refusal**
 in `resolve_send` ("Cannot hand off to X: provider down (…)") instead of a full agent-timeout
 hang. The send-time gate (`send_readiness`) probes the endpoint the send will
 actually use — the target session's own provider for resumes (looked up by

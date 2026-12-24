@@ -364,9 +364,9 @@ fn show_and_focus(window: &tauri::WebviewWindow) {
 /// The hotkey: hides the palette when the user is in it, otherwise shows it
 /// where they left it.
 fn toggle_palette(app: &AppHandle) {
-    let in_use = app.get_webview_window("main").is_some_and(|w| {
-        w.is_visible().unwrap_or(false) && w.is_focused().unwrap_or(false)
-    });
+    let in_use = app
+        .get_webview_window("main")
+        .is_some_and(|w| w.is_visible().unwrap_or(false) && w.is_focused().unwrap_or(false));
     if in_use {
         let _ = app.emit("palette:hidden", ());
         hide_palette(app.clone());

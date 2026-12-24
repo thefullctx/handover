@@ -112,7 +112,7 @@ target/debug/handover-daemon
 
 **Supported platforms:** Handover is developed and verified on **macOS** and
 **Linux**. Windows paths are reserved in the config layout for future support,
-but the desktop app (tray, hotkey, status lights) is not yet supported there —
+but the desktop app (tray, hotkey, live status) is not yet supported there —
 the live-process check and approval injection are Unix-specific.
 
 ## Supported agents

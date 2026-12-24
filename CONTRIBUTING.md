@@ -158,17 +158,11 @@ curl -s -H "Authorization: Bearer $TOKEN" -X POST http://127.0.0.1:47444/quit
 
    `src/test/palette.test.tsx` stubs `lib/tauri` and records registered event listeners,
    so tests fire `palette:open`, `handoff:output`, `handoff:started`, `tauri://drag-drop`,
-   … exactly as the Rust side would. Cover the chat-first flows: the dropdown rows carry
-   one status dot each (green running / gray idle / amber provider-down, freshest session
-   wins, blocked · approve?), arrow-key navigation into the chat beneath the dropdown,
-   verbatim
-   `ask` sends with the explicit session id, clean composer (no clipboard capture),
-   Enter-sends / Shift+Enter-newline keys,
-   composer pre-fill from dropped context, in-thread failures, the thinking-only in-flight reply, plain (bubble-less) user messages,
-   Markdown replies (`markdown.test.tsx`), Copy / Retry under a reply,
-   blocked-session Approve/Deny (explicit press, verified vs fail-soft notes), history
-   (open / retry / another agent), first-run onboarding, drop capture, and the `?`
-   cheat sheet.
+   … exactly as the Rust side would. Cover what a person does:
+   sending from the list (keys, `@`, a changing list), agents that can't take a message,
+   dropped files, the chat (live reply, Stop, failures, drafts per agent), approvals (explicit
+   press only), history and first launch. The list's rules have plain unit tests in
+   `home.test.ts`; `contrast.test.ts` guards text contrast on the glass.
 
 6. **Desktop app (dev)** — UI on Vite; Rust via Tauri:
 
