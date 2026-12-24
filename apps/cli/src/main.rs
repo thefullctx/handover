@@ -617,40 +617,80 @@ fn http_timeout_for(path: &str) -> Duration {
     Duration::from_secs(from_daemon.saturating_add(60).max(180))
 }
 
+/// HTTP client for the local daemon. An HTTP error status is an ordinary
+/// response here, because its body holds the daemon's own error message.
+/// Proxy settings from the environment are ignored: requests carry the API
+/// token, so they must go straight to the daemon.
+fn http_agent(timeout: Duration) -> ureq::Agent {
+    ureq::Agent::config_builder()
+        .timeout_global(Some(timeout))
+        .http_status_as_error(false)
+        .proxy(None)
+        .build()
+        .new_agent()
+}
+
+/// Reads the whole body. ureq stops at 10 MB by default, which a reply that
+/// includes captured content can pass.
+fn read_json(response: &mut ureq::http::Response<ureq::Body>) -> Result<Value, ureq::Error> {
+    response
+        .body_mut()
+        .with_config()
+        .limit(u64::MAX)
+        .read_json()
+}
+
 fn fetch_max_agent_timeout_secs() -> Option<u64> {
-    let agent = ureq::AgentBuilder::new()
-        .timeout(Duration::from_secs(5))
-        .build();
+    let agent = http_agent(Duration::from_secs(5));
     let url = format!("{}/status", daemon_url());
     let mut req = agent.get(&url);
     if let Some(t) = api_token() {
-        req = req.set("Authorization", &format!("Bearer {t}"));
+        req = req.header("Authorization", &format!("Bearer {t}"));
     }
-    let resp = req.call().ok()?;
-    let v: Value = resp.into_json().ok()?;
+    let mut resp = req.call().ok()?;
+    if !resp.status().is_success() {
+        return None;
+    }
+    let v = read_json(&mut resp).ok()?;
     v.get("max_agent_timeout_secs")
         .and_then(|x| x.as_u64())
         .or_else(|| v.get("default_agent_timeout_secs").and_then(|x| x.as_u64()))
 }
 
 fn request(method: &str, path: &str, body: Option<Value>) -> Result<Value, String> {
-    let timeout = http_timeout_for(path);
-    let agent = ureq::AgentBuilder::new().timeout(timeout).build();
-    let url = format!("{}{}", daemon_url(), path);
-    let token = api_token();
+    request_to(
+        &daemon_url(),
+        api_token(),
+        http_timeout_for(path),
+        method,
+        path,
+        body,
+    )
+}
+
+fn request_to(
+    base: &str,
+    token: Option<String>,
+    timeout: Duration,
+    method: &str,
+    path: &str,
+    body: Option<Value>,
+) -> Result<Value, String> {
+    let agent = http_agent(timeout);
+    let url = format!("{base}{path}");
 
     let response = match method {
         "GET" => {
             let mut req = agent.get(&url);
             if let Some(ref t) = token {
-                req = req.set("Authorization", &format!("Bearer {t}"));
+                req = req.header("Authorization", &format!("Bearer {t}"));
             }
             req.call()
         }
         "POST" => {
             let mut req = agent.post(&url);
             if let Some(ref t) = token {
-                req = req.set("Authorization", &format!("Bearer {t}"));
+                req = req.header("Authorization", &format!("Bearer {t}"));
             }
             req.send_json(body.unwrap_or(Value::Null))
         }
@@ -658,9 +698,12 @@ fn request(method: &str, path: &str, body: Option<Value>) -> Result<Value, Strin
     };
 
     match response {
-        Ok(r) => r.into_json().map_err(|e| format!("Bad response from daemon: {e}")),
-        Err(ureq::Error::Status(code, r)) => {
-            let body: Value = r.into_json().unwrap_or(Value::Null);
+        Ok(mut r) if r.status().as_u16() < 400 => {
+            read_json(&mut r).map_err(|e| format!("Bad response from daemon: {e}"))
+        }
+        Ok(mut r) => {
+            let code = r.status().as_u16();
+            let body = read_json(&mut r).unwrap_or(Value::Null);
             let message = body
                 .get("error")
                 .and_then(|e| e.as_str())
@@ -674,9 +717,7 @@ fn request(method: &str, path: &str, body: Option<Value>) -> Result<Value, Strin
                 Err(format!("{message} (HTTP {code})"))
             }
         }
-        Err(ureq::Error::Transport(t)) if t.to_string().to_lowercase().contains("timed out")
-            || format!("{t}").to_lowercase().contains("timeout") =>
-        {
+        Err(ureq::Error::Timeout(_)) => {
             Err(format!(
                 "Timed out waiting for the daemon after {}s while calling {path}.\n\
 The agent may still be running on the daemon. Increase HANDOVER_TIMEOUT_SECS \
@@ -692,7 +733,133 @@ or lower the agent's timeout_secs in config.",
 
 #[cfg(test)]
 mod tests {
-    use super::{session_time_at, trailing_columns};
+    use super::{request_to, session_time_at, trailing_columns};
+    use serde_json::{json, Value};
+    use std::io::{Read, Write};
+    use std::net::TcpListener;
+    use std::sync::mpsc::{channel, Receiver};
+    use std::time::Duration;
+
+    /// Answers one request with `status` and `body` after `delay`, and hands
+    /// back the raw request it received.
+    fn serve_once(status: &str, body: String, delay: Duration) -> (String, Receiver<String>) {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let base = format!("http://{}", listener.local_addr().unwrap());
+        let response = format!(
+            "HTTP/1.1 {status}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+            body.len()
+        );
+        let (tx, rx) = channel();
+        std::thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            stream
+                .set_read_timeout(Some(Duration::from_millis(200)))
+                .unwrap();
+            let mut seen = Vec::new();
+            let mut buf = [0u8; 4096];
+            while let Ok(n) = stream.read(&mut buf) {
+                seen.extend_from_slice(&buf[..n]);
+                let text = String::from_utf8_lossy(&seen);
+                let done = text.split_once("\r\n\r\n").is_some_and(|(head, rest)| {
+                    head.starts_with("GET") || serde_json::from_str::<Value>(rest).is_ok()
+                });
+                if n == 0 || done {
+                    break;
+                }
+            }
+            let _ = tx.send(String::from_utf8_lossy(&seen).into_owned());
+            std::thread::sleep(delay);
+            let _ = stream.write_all(response.as_bytes());
+        });
+        (base, rx)
+    }
+
+    fn call(base: &str, method: &str, body: Option<Value>) -> Result<Value, String> {
+        let token = Some("test-token".to_string());
+        request_to(base, token, Duration::from_secs(5), method, "/x", body)
+    }
+
+    #[test]
+    fn get_sends_the_token_and_returns_the_json() {
+        let (base, seen) = serve_once("200 OK", json!({"ok": true}).to_string(), Duration::ZERO);
+        assert_eq!(call(&base, "GET", None), Ok(json!({"ok": true})));
+        let seen = seen.recv().unwrap().to_lowercase();
+        assert!(seen.starts_with("get /x "), "{seen}");
+        assert!(seen.contains("authorization: bearer test-token"), "{seen}");
+    }
+
+    #[test]
+    fn post_sends_the_token_and_a_json_body() {
+        let (base, seen) = serve_once("200 OK", "{}".into(), Duration::ZERO);
+        assert_eq!(call(&base, "POST", Some(json!({"a": 1}))), Ok(json!({})));
+        let seen = seen.recv().unwrap().to_lowercase();
+        assert!(seen.starts_with("post /x "), "{seen}");
+        assert!(seen.contains("authorization: bearer test-token"), "{seen}");
+        assert!(seen.contains("content-type: application/json"), "{seen}");
+        let body = seen.split_once("\r\n\r\n").unwrap().1;
+        assert_eq!(
+            serde_json::from_str::<Value>(body).unwrap(),
+            json!({"a": 1})
+        );
+    }
+
+    #[test]
+    fn daemon_errors_keep_their_message_and_code() {
+        let body = json!({"error": "no such agent"}).to_string();
+        let (base, _seen) = serve_once("404 Not Found", body, Duration::ZERO);
+        assert_eq!(
+            call(&base, "GET", None),
+            Err("no such agent (HTTP 404)".to_string())
+        );
+    }
+
+    #[test]
+    fn a_rejected_token_says_where_the_token_lives() {
+        let body = json!({"error": "unauthorized"}).to_string();
+        let (base, _seen) = serve_once("401 Unauthorized", body, Duration::ZERO);
+        let err = call(&base, "POST", None).unwrap_err();
+        assert!(err.starts_with("unauthorized (HTTP 401)"), "{err}");
+        assert!(err.contains("api_token"), "{err}");
+    }
+
+    #[test]
+    fn a_slow_daemon_is_reported_as_a_timeout() {
+        let (base, _seen) = serve_once("200 OK", "{}".into(), Duration::from_secs(3));
+        let limit = Duration::from_millis(300);
+        let err = request_to(&base, None, limit, "GET", "/x", None).unwrap_err();
+        assert!(err.starts_with("Timed out waiting for the daemon"), "{err}");
+    }
+
+    #[test]
+    fn a_stopped_daemon_is_reported_as_unreachable() {
+        // Bind then drop, so the port is known to be closed.
+        let port = TcpListener::bind("127.0.0.1:0")
+            .unwrap()
+            .local_addr()
+            .unwrap()
+            .port();
+        let err = call(&format!("http://127.0.0.1:{port}"), "GET", None).unwrap_err();
+        assert!(err.starts_with("Cannot reach the Handover daemon"), "{err}");
+    }
+
+    #[test]
+    fn large_responses_are_read_whole() {
+        let text = "a".repeat(11 * 1024 * 1024);
+        let (base, _seen) = serve_once("200 OK", json!({ "t": text }).to_string(), Duration::ZERO);
+        let got = call(&base, "GET", None).unwrap();
+        assert_eq!(got["t"].as_str().map(str::len), Some(text.len()));
+    }
+
+    #[test]
+    fn a_proxy_in_the_environment_is_ignored() {
+        // Requests carry the API token, so they must go straight to the daemon.
+        // Port 1 refuses connections: using the proxy would fail the request.
+        for name in ["ALL_PROXY", "HTTP_PROXY", "http_proxy"] {
+            std::env::set_var(name, "http://127.0.0.1:1");
+        }
+        let (base, _seen) = serve_once("200 OK", "{}".into(), Duration::ZERO);
+        assert_eq!(call(&base, "GET", None), Ok(json!({})));
+    }
 
     #[test]
     fn compat_stays_in_the_fifth_column() {
