@@ -1376,6 +1376,7 @@ async fn send_handoff(
         "handoff:started",
         serde_json::json!({
             "id": handoff_id,
+            "agent_id": agent_id,
             "prompt_len": request.prompt.len(),
         }),
     );

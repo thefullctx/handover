@@ -159,7 +159,7 @@ curl -s -H "Authorization: Bearer $TOKEN" -X POST http://127.0.0.1:47444/quit
    `src/test/palette.test.tsx` stubs `lib/tauri` and records registered event listeners,
    so tests fire `palette:open`, `handoff:output`, `handoff:started`, `tauri://drag-drop`,
    … exactly as the Rust side would. Cover the chat-first flows: the dropdown rows carry
-   one status dot each (green running / red idle / amber provider-down, freshest session
+   one status dot each (green running / gray idle / amber provider-down, freshest session
    wins, blocked · approve?), arrow-key navigation into the chat beneath the dropdown,
    verbatim
    `ask` sends with the explicit session id, clean composer (no clipboard capture),
@@ -239,9 +239,9 @@ curl -s -H "Authorization: Bearer $TOKEN" -X POST http://127.0.0.1:47444/quit
    - first-run onboarding appears once and the hotkey press (or Start) dismisses it; it
      includes a "pick your assistants" step (detected gallery agents, one-tap add, skipped
      when there is nothing to pick); `?` opens the cheat sheet without hijacking typing in
-     the search box
+     the search box (it works while the filter is empty)
    - the palette opens on a dropdown + chat merged surface: rows are logo + name + one
-     status dot (green running / red idle / amber provider-down with reason; blocked rows
+     status dot (green running / gray idle / amber provider-down with reason; blocked rows
      keep `blocked · approve?`); arrow keys + Enter open a chat directly beneath the
      dropdown; unavailable agents are non-activatable "Not found" rows
    - the chat composer opens clean (no clipboard capture) and pre-fills only from dropped

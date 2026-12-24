@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { isComposing } from "../lib/keys";
 import { copyText } from "../lib/tauri";
 import { Markdown } from "../lib/markdown";
 import { Icon } from "../Icons";
@@ -313,7 +314,7 @@ export default function ChatView({
           value={text}
           onChange={(e) => setText(e.target.value)}
           onKeyDown={(e) => {
-            if (e.key === "Enter" && !e.shiftKey) {
+            if (e.key === "Enter" && !e.shiftKey && !isComposing(e.nativeEvent)) {
               e.preventDefault();
               send();
             }

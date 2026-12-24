@@ -562,7 +562,7 @@ file paths via Tauri's native `tauri://drag-enter/leave/drop` events (WKWebView 
 |---|---|---|
 | `palette:open` | – | global hotkey pressed — show the sheet |
 | `palette:history` / `palette:handoff` | `id?` | open the history view / a specific handoff |
-| `handoff:started` | `{ id, prompt_len }` | send began — rendered prompt byte size |
+| `handoff:started` | `{ id, agent_id, prompt_len }` | send began — rendered prompt byte size; `agent_id` ties streamed output to that agent's conversation |
 | `handoff:output` | `{ id, stream, chunk }` | live stdout/stderr chunk |
 | `appearance:changed` | `system \| light \| dark` | re-theme CSS tokens live |
 | `ui-opacity:changed` | `f64` (0.4–1.0) | update `--ui-opacity` on every webview |

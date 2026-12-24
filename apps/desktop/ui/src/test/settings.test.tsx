@@ -413,6 +413,41 @@ describe("Settings — General controls", () => {
     );
   });
 
+  async function record(...events: object[]) {
+    tauri.invoke.mockClear();
+    tauri.invoke.mockImplementation(async () => undefined);
+    const platform = vi.spyOn(navigator, "platform", "get").mockReturnValue("MacIntel");
+    const user = userEvent.setup();
+    render(<Harness />);
+    await user.click(screen.getByRole("button", { name: /Change/ }));
+    for (const e of events) fireEvent.keyDown(screen.getByTestId("shortcut-record"), e);
+    platform.mockRestore();
+    return tauri.invoke.mock.calls.filter((c) => c[0] === "set_shortcut").map((c) => c[1]);
+  }
+
+  it("records Control on a Mac instead of silently dropping it", async () => {
+    expect(await record({ key: "k", code: "KeyK", ctrlKey: true })).toEqual([
+      { shortcut: "Ctrl+K" },
+    ]);
+  });
+
+  it("records the physical key when Option or Shift changes the character", async () => {
+    expect(
+      await record({ key: "¡", code: "Digit1", metaKey: true, altKey: true, shiftKey: true })
+    ).toEqual([{ shortcut: "CmdOrCtrl+Alt+Shift+1" }]);
+  });
+
+  it("refuses a bare key, which would hijack typing everywhere", async () => {
+    expect(await record({ key: "a", code: "KeyA" })).toEqual([]);
+    expect(screen.getByText(/Include ⌘/)).toBeInTheDocument();
+  });
+
+  it("waits quietly while only modifiers are held", async () => {
+    expect(await record({ key: "Meta", code: "MetaLeft", metaKey: true })).toEqual([]);
+    expect(screen.getByTestId("shortcut-record")).toBeInTheDocument();
+    expect(screen.queryByText(/Include/)).not.toBeInTheDocument();
+  });
+
   it("toggles launch-at-startup and notifications", async () => {
     tauri.invoke.mockImplementation(async (cmd: string) => {
       if (cmd === "set_launch_at_startup" || cmd === "set_notifications") return undefined;

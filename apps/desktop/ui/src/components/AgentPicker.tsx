@@ -135,7 +135,9 @@ export default function AgentPicker({
                       : ""
                 }`}
                 className={`agent-option${selected ? " highlighted" : ""}`}
-                onMouseEnter={() => onHighlight(idx)}
+                // Not mouseenter: that also fires when a re-sort slides a row
+                // under a resting pointer.
+                onMouseMove={() => selected || onHighlight(idx)}
                 onClick={() => available && onChoose(item)}
                 data-testid={`agent-${agent.meta.id}`}
               >

@@ -6,8 +6,8 @@
   are read locally (≤ 1 MB, binary refused), images hand off by path, and a drop overlay
   appears while dragging. Dropped context pre-fills the chat composer.
 - **Onboarding & cheat sheet**: the first launch shows a one-screen welcome (dismiss it by
-  pressing the hotkey again — taught by doing); press `?` in the palette or the ⌘-key icon
-  in the footer for the keyboard cheat sheet, also listed under Settings → General.
+  pressing the hotkey again — taught by doing); press `?` on the agent list (with the filter empty) or the
+  keyboard icon in the header for the keyboard cheat sheet, also listed under Settings → General.
 - **Settings** — open from the menu bar (**Handover → Settings…**, `⌘,`), the tray icon
   (**Settings…**), or the palette gear. General (appearance, **window opacity**,
   shortcut, launch at startup, notifications, keyboard shortcuts), Agents,
@@ -18,14 +18,14 @@
   and the chat stays at that size.
 - **Pick an agent** with the arrow keys and press `Enter` (or click). Every row is
   logo + name + one status dot: **green** when the agent's process is actually running
-  (or its session is actively writing), **red** when installed but idle, and **amber**
+  (or its session is actively writing), **gray** when installed but idle, and **amber**
   with a reason line when the binary is fine but its model provider is unreachable —
   e.g. your local model server isn't up. On the right, a small detail says what you'd
   resume into: `working`, `session · <time>` for a quiet session, or `installed` when
   there is none yet. A blocked agent keeps its
   `blocked · approve?` line (the pending question on hover); Approve/Deny live in the
   chat's approval card. The lights refresh every few seconds while the palette is open —
-  start an agent in a terminal and watch it flip red→green without closing anything.
+  start an agent in a terminal and watch it flip gray→green without closing anything.
 - **Chat** — the composer opens clean (the clipboard is never captured; dropped text/files
   pre-fill it, editable, never sent silently): `Enter` sends verbatim (`Shift+Enter` is a
   newline), and every message resumes the same session so the agent keeps the
@@ -36,17 +36,19 @@
   message again) and **Activity**; on the newest reply they are always shown. The exact
   prompt each handoff sent is in its result panel under *Recent handoffs*.
 
-The first time you chat with an agent it becomes your default — next time you can go straight
-through: `⌘⇧A → Enter → Enter`.
+Agents you used most recently are listed first, then the default you chose in Settings →
+Agents — so next time you can usually go straight through: `⌘⇧A → Enter → Enter`.
 
 ## Handoff feedback
 
 You are never left wondering what happened after the handoff:
 
 - **Sending** — the in-flight turn shows a quiet thinking animation and a live elapsed timer
-  (`Codex is working · 12s`); the reply appears once the agent finishes. The raw output
-  stream is under **Activity** if you want it. Press `esc` to dismiss
-  the palette — the handoff keeps running and a **native macOS notification** still fires on
+  (`Codex is working · 12s`); the reply appears once the agent finishes. You can leave while you
+  wait: go back to the list, chat with another agent, or press the hotkey, and the reply is in that
+  agent's chat when you return. The raw output
+  stream is under **Activity** if you want it. Press `esc` twice
+  (chat → list → closed) to dismiss the palette — the handoff keeps running and a **native macOS notification** still fires on
   completion (the banner belongs to Handover; clicking it activates the app, not Script Editor).
 - **Activity** — every exchange carries its own collapsible **Activity** section (in the line
   under the reply) holding the raw agent output plus a phase

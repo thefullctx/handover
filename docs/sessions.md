@@ -8,7 +8,7 @@ shows you where the work is:
   only while its **process is actually running** (or its session is actively writing), never
   merely because a session file exists. Each row is logo + name + one status dot: **green**
   when running (bright while actively writing, steady when the process is open but quiet),
-  **red** once the process is gone, **amber** when the binary is fine but its model provider
+  **gray** once the process is gone, **amber** when the binary is fine but its model provider
   is unreachable, plus `blocked · approve?` when parked at a permission prompt. The lights
   refresh live while the palette is open.
 - **Resume by id**: sending into a live session runs the agent's *resume* command with the

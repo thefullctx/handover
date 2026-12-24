@@ -198,6 +198,33 @@ export type HandoffPhase = "sending" | "responding" | "wrapping" | "done";
 /** Everything the palette's "Show activity" section renders. All values are
  *  real measurements from the daemon or the event stream — the UI never
  *  estimates them. `null` means "not measured yet", not zero. */
+/** A message the agent is still working on, with its live measurements. */
+export interface PendingSend {
+  text: string;
+  startedAt: number;
+  /** Known once `handoff:started` arrives; correlates streamed output. */
+  handoffId: string | null;
+  promptBytes: number | null;
+  firstChunkAt: number | null;
+  lastChunkAt: number | null;
+  /** Raw output streamed so far. */
+  live: string;
+}
+
+/** One agent's conversation. Outlives the chat view while a reply is due. */
+export interface ChatThread {
+  /** Identifies this conversation, so a late reply can't join a newer one. */
+  key: number;
+  agent: AgentMeta;
+  turns: ChatTurn[];
+  sessionId: string | null;
+  /** True once the session is known to be this conversation's own. */
+  sessionExplicit: boolean;
+  pending: PendingSend | null;
+  /** A reply landed while the user wasn't looking at this conversation. */
+  unread: boolean;
+}
+
 export interface HandoffActivity {
   phase: HandoffPhase;
   /** Byte length of the rendered prompt, reported by `handoff:started`. */
