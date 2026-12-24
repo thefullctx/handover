@@ -203,6 +203,7 @@ curl -s -H "Authorization: Bearer $TOKEN" -X POST http://127.0.0.1:47444/quit
 
    ```bash
    # 1. Make sure version strings agree (Cargo.toml, tauri.conf.json, ui/package.json)
+   #    and write what changed in .github/release-notes/v0.1.0.md; the release page shows it
    # 2. Tag and push — the tag IS the version
    git tag v0.1.0 && git push origin v0.1.0
    # 3. Watch the Release workflow; re-run it from the Actions tab if needed
@@ -211,7 +212,8 @@ curl -s -H "Authorization: Bearer $TOKEN" -X POST http://127.0.0.1:47444/quit
    The bundle is `universal-apple-darwin` (Intel + Apple Silicon) and **ad-hoc
    signed** (`"signingIdentity": "-"` in tauri.conf.json) because universal
    binaries cannot be lipo-merged unsigned. Ad-hoc asserts no developer identity,
-   so Gatekeeper warns on first launch — users right-click → Open. Only a real
+   so Gatekeeper warns on first launch — users allow it once in System Settings →
+   Privacy & Security → Open Anyway. Only a real
    Developer ID + notarization removes that warning.
 
 8. **Manual verification checklist** (for anything touching platform layers):
