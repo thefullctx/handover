@@ -1761,6 +1761,7 @@ mod tests {
                     .into(),
             ),
             duration_ms: 90,
+            stopped: false,
             session_id: Some("20260903_103656_c0f480".into()),
         };
         let msg = humanize_receipt_failure("Hermes", &receipt).expect("humanized");

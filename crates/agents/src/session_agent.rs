@@ -67,13 +67,7 @@ impl Agent for SessionAgent {
             _ => (self.config.command.trim(), None),
         };
 
-        let mut receipt = run_command(
-            &self.config,
-            command,
-            &request.prompt,
-            session_opt,
-            stream.clone(),
-        )?;
+        let mut receipt = run_command(&self.config, command, request, session_opt, stream.clone())?;
 
         // Live-owner fallback: some agents refuse headless resume into a
         // session another live process owns (Hermes: "already has a live
@@ -86,14 +80,14 @@ impl Agent for SessionAgent {
         // silently — the refusal comes back as the failure instead, and the
         // daemon humanizes it into an actionable error.
         let auto = target.map(|t| !t.explicit).unwrap_or(false);
-        if !receipt.ok && session_opt.is_some() && auto {
+        if !receipt.ok && !receipt.stopped && session_opt.is_some() && auto {
             let refusal =
                 parse_live_owner_refusal(receipt.stderr.as_deref(), receipt.stdout.as_deref());
             if let Some(refusal) = refusal {
                 let mut fresh = run_command(
                     &self.config,
                     self.config.command.trim(),
-                    &request.prompt,
+                    request,
                     None,
                     stream,
                 )?;
@@ -104,7 +98,8 @@ impl Agent for SessionAgent {
                 fresh.session_id = fresh
                     .stdout
                     .as_deref()
-                    .and_then(|out| extract_new_session_id(&self.config.id, out, ""));
+                    .and_then(|out| extract_new_session_id(&self.config.id, out, ""))
+                    .or(fresh.session_id);
                 let owner = refusal.owner.map(|o| format!(" ({o})")).unwrap_or_default();
                 fresh.detail = format!(
                     "Live session {} is already open elsewhere{} — started a fresh session instead.",
@@ -118,7 +113,8 @@ impl Agent for SessionAgent {
         // parse it from stdout so the tracker can update which session is now
         // current. When nothing new is found, the reply landed in the session
         // we asked for — record that so the tracker still knows.
-        if let Some(target) = target {
+        // An id the agent reported as data needs no parsing.
+        if let (Some(target), None) = (target, &receipt.session_id) {
             receipt.session_id = Some(
                 receipt
                     .stdout
@@ -269,6 +265,7 @@ mod tests {
                 session_id: session_id.into(),
                 explicit: true,
             }),
+            cancel: Default::default(),
         }
     }
 
@@ -286,7 +283,27 @@ mod tests {
             action: handover_core::action::builtin_actions().remove(0),
             prompt: prompt.to_string(),
             session: None,
+            cancel: Default::default(),
         }
+    }
+
+    #[test]
+    fn a_stopped_resume_does_not_start_a_fresh_session() {
+        // The refusal text would normally trigger the fresh-session retry.
+        let agent = SessionAgent::new(config_with(
+            "printf FRESH",
+            Some("printf 'Session {SESSION} already has a live owner (cli, pid 1).'; sleep 8"),
+            Some("~/.x/*.jsonl"),
+        ));
+        let request = request_with_auto_session("x", "abc123");
+        let cancel = request.cancel.clone();
+        std::thread::spawn(move || {
+            std::thread::sleep(std::time::Duration::from_millis(300));
+            cancel.cancel();
+        });
+        let receipt = agent.send(&request, None).unwrap();
+        assert!(receipt.stopped);
+        assert!(!receipt.stdout.unwrap().contains("FRESH"));
     }
 
     #[test]

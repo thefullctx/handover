@@ -6,6 +6,7 @@ license.workspace = true
 description = "Handover agent integrations: generic command agent and registry"
 
 [dependencies]
+serde_json = "1"
 handover-core = { path = "../core" }
 handover-config = { path = "../config" }
 uuid.workspace = true

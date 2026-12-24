@@ -1,6 +1,7 @@
 use crate::action::Action;
 use crate::capture::Capture;
 use serde::{Deserialize, Serialize};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
 /// Availability probe result for an agent.
@@ -39,6 +40,21 @@ pub struct SessionTarget {
     pub explicit: bool,
 }
 
+/// Asks a running handoff to stop. Clones share one flag, so whoever holds a
+/// copy can stop the request the agent is working on.
+#[derive(Debug, Clone, Default)]
+pub struct CancelToken(Arc<AtomicBool>);
+
+impl CancelToken {
+    pub fn cancel(&self) {
+        self.0.store(true, Ordering::Relaxed);
+    }
+
+    pub fn is_cancelled(&self) -> bool {
+        self.0.load(Ordering::Relaxed)
+    }
+}
+
 /// A request to hand a capture + rendered prompt to an agent.
 #[derive(Debug, Clone)]
 pub struct AgentRequest {
@@ -48,6 +64,8 @@ pub struct AgentRequest {
     /// When set, the agent should resume this live session instead of
     /// spawning a fresh one. `None` = today's fresh-send behavior exactly.
     pub session: Option<SessionTarget>,
+    /// Set by the user pressing Stop. Agents check it while they run.
+    pub cancel: CancelToken,
 }
 
 /// Which output pipe a streamed chunk came from.
@@ -74,6 +92,10 @@ pub struct SendReceipt {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub stderr: Option<String>,
     pub duration_ms: u64,
+    /// The user stopped this request. `ok` is false and `stdout` holds
+    /// whatever had arrived by then.
+    #[serde(default)]
+    pub stopped: bool,
     /// The session the reply landed in, when known: the requested session id,
     /// or a NEW id when the agent rotated sessions on resume (Phase 0 fact 4).
     /// Lets the tracker update which session is current. `None` for fresh sends.

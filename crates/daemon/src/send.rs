@@ -78,6 +78,7 @@ pub fn complete_send(
         action: plan.action,
         prompt,
         session,
+        cancel: Default::default(),
     };
 
     Ok((plan.agent, request))
@@ -243,6 +244,7 @@ mod tests {
             stdout: stdout.map(Into::into),
             stderr: None,
             duration_ms: 5,
+            stopped: false,
             session_id: None,
         }
     }

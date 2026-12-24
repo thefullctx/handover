@@ -1620,6 +1620,7 @@ dependencies = [
  "handover-core",
  "libc",
  "log",
+ "serde_json",
  "uuid",
 ]
 
