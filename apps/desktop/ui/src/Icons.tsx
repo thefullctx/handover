@@ -16,16 +16,22 @@ interface IconProps {
  * Brand mark ("the pass"): an H whose crossbar is a ball mid-pass. Drawn
  * inline so it follows the theme. By default it is the bare glyph in the
  * current text colour; `tile` renders the app-icon tile (white, ink glyph,
- * hairline rim) for the larger About / Welcome spots. Geometry matches
+ * hairline rim) for the larger About spot; `passing` moves the ball between
+ * the posts while an agent works. Geometry matches
  * brand/scripts/build.mjs.
  */
-export function HandoverMark({ size = 18, className, tile = false }: IconProps & { tile?: boolean }) {
+export function HandoverMark({
+  size = 18,
+  className,
+  tile = false,
+  passing = false,
+}: IconProps & { tile?: boolean; passing?: boolean }) {
   const cls = className ? `handover-mark ${className}` : "handover-mark";
   const glyph = (
     <>
       <rect x="30" y="26" width="16" height="68" rx="8" />
       <rect x="74" y="26" width="16" height="68" rx="8" />
-      <circle cx="60" cy="60" r="9" />
+      <circle className={passing ? "pass-ball" : undefined} cx="60" cy="60" r="9" />
     </>
   );
   if (tile) {

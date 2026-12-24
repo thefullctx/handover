@@ -24,6 +24,7 @@ import type {
   LiveSession,
   PalettePayload,
   SendOutcome,
+  SettingsTab,
 } from "./types";
 
 export { invoke, listen };
@@ -69,10 +70,9 @@ export function copyText(text: string): Promise<void> {
   return invoke("copy_text", { text });
 }
 
-/** Resizes the palette window to `height` points (width is fixed). `compact`
- *  marks the picker-only size, which the palette reopens at next time. */
-export function setPaletteHeight(height: number, compact: boolean): Promise<void> {
-  return invoke("set_palette_height", { height, compact });
+/** Resizes the palette window to `height` points (width is fixed). */
+export function setPaletteHeight(height: number): Promise<void> {
+  return invoke("set_palette_height", { height });
 }
 
 /** Opens an http(s) link from a reply in the default browser (Rust refuses
@@ -85,8 +85,8 @@ export function notifyResult(title: string, body: string): Promise<void> {
   return invoke("notify_result", { title, body });
 }
 
-export function openSettingsWindow(): Promise<void> {
-  return invoke("open_settings_window");
+export function openSettingsWindow(tab?: SettingsTab | "shortcuts"): Promise<void> {
+  return invoke("open_settings_window", { tab: tab ?? null });
 }
 
 export function clearHistory(): Promise<void> {

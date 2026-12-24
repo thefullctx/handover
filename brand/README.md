@@ -39,8 +39,11 @@ Don't:
 
 ## Colour
 
-Handover is monochrome. Emphasis comes from weight, size and contrast, never
-from an accent colour.
+The brand is monochrome. Emphasis comes from weight, size and contrast, never
+from an accent colour. **The app is the one exception:** it follows macOS, with
+translucent glass and the system blue for the selected agent, your messages and
+main buttons (`apps/desktop/ui/src/styles/tokens.css`). The mark stays black or
+white there too.
 
 | | Hex | Role |
 |---|---|---|
@@ -57,8 +60,8 @@ from an accent colour.
 Contrast on white: ink 18.9:1, ink soft 11.4:1, muted 5.0:1 (all pass WCAG AA
 for body text); faint 2.8:1, so keep it to large headline text.
 
-**Status colours are not brand colours.** The app's green (running), red
-(idle) and amber (provider unreachable) lights carry meaning and stay as they
+**Status colours are not brand colours.** The app's green (new
+reply) and amber (needs you) dots carry meaning and stay as they
 are. Never use them decoratively.
 
 ## Type

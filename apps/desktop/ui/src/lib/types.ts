@@ -142,6 +142,12 @@ export interface DroppedFile {
   note: string | null;
 }
 
+/** A message being written, with the files dropped onto it. */
+export interface Draft {
+  text: string;
+  files: DroppedFile[];
+}
+
 export interface SendReceipt {
   ok: boolean;
   detail: string;
@@ -217,7 +223,7 @@ export interface PendingSend {
   stopping: boolean;
 }
 
-/** One agent's conversation. Outlives the chat view while a reply is due. */
+/** One agent's conversation, kept until Handover quits. */
 export interface ChatThread {
   /** Identifies this conversation, so a late reply can't join a newer one. */
   key: number;
@@ -229,6 +235,8 @@ export interface ChatThread {
   pending: PendingSend | null;
   /** A reply landed while the user wasn't looking at this conversation. */
   unread: boolean;
+  /** Text and files waiting in this agent's reply box. */
+  draft: Draft;
 }
 
 export interface HandoffActivity {

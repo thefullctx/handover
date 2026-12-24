@@ -469,10 +469,27 @@ describe("Settings — General controls", () => {
     await waitFor(() =>
       expect(screen.getByText("Keyboard shortcuts")).toBeInTheDocument()
     );
-    expect(screen.getByText("Open the palette from anywhere")).toBeInTheDocument();
+    expect(screen.getByText("Show or hide Handover from any app")).toBeInTheDocument();
     // The cheat-sheet grid renders the *configured* shortcut (⌘⇧A from
     // CmdOrCtrl+Shift+A in the fixture) — not a hard-coded one.
     const grid = screen.getByLabelText("Keyboard shortcuts");
     expect(within(grid).getByText("⌘⇧A")).toBeInTheDocument();
+  });
+
+  it("opens on the shortcuts when the palette asks for them", async () => {
+    installSettingsMock();
+    const mock = tauri.invoke.getMockImplementation()!;
+    tauri.invoke.mockImplementation(async (cmd: string, args?: unknown) =>
+      cmd === "take_settings_tab" ? "shortcuts" : mock(cmd, args)
+    );
+    const scrolled: string[] = [];
+    Element.prototype.scrollIntoView = function () {
+      scrolled.push(this.getAttribute("aria-label") ?? "");
+    };
+    render(<SettingsApp />);
+    const grid = await screen.findByLabelText("Keyboard shortcuts");
+    await waitFor(() => expect(scrolled).toEqual(["Keyboard shortcuts"]));
+    expect(within(grid).getByText("Send to the selected agent")).toBeInTheDocument();
+    expect(within(grid).getByText("Find an agent by name")).toBeInTheDocument();
   });
 });

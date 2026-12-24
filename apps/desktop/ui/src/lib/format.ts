@@ -53,7 +53,8 @@ export function fmtBytes(n: number): string {
 export function replySnippet(o: SendOutcome): string {
   const out = cleanReply(o.receipt?.stdout ?? "");
   const line = out.split("\n").find((l) => l.trim());
-  if (line) return line.trim();
+  // One plain line has no room for Markdown: drop headings, bold and code marks.
+  if (line) return line.trim().replace(/^#+\s+/, "").replace(/\*\*|`/g, "");
   return o.error ?? "";
 }
 

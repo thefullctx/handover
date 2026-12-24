@@ -65,12 +65,11 @@ The desktop app has a built-in agent list — no config editing needed. Open
      added from the list get); the default is 120s. You can stop a running request at any time.
 3. **Save agent** — it is persisted to `config.toml` and available immediately, no restart.
 
-First-run onboarding includes the same list: detected agents appear right in
-the welcome overlay with a one-tap **Add**, so a new user goes from launch to a
-working palette without ever opening Settings.
+The first launch lists the same agents with an **Add** button, so a new user goes from launch to
+a working palette without opening Settings.
 
 Every added card carries an **in-palette toggle switch**: ON = it appears in
-the palette's agent dropdown, OFF = hidden while keeping its full config
+the palette's agent list, OFF = hidden while keeping its full config
 (command, env, preferences) — parking an agent never deletes anything. The ⋯
 menu on each card holds Make default, Detect session, View command (commands
 are hidden by default), and Remove. The built-in demo agent sits muted at the
@@ -110,7 +109,7 @@ sensible defaults on first run). Structure:
 [general]
 shortcut = "CmdOrCtrl+Shift+A"   # Settings → General (⌘⇧A / Super+Shift+A by default)
 launch_at_startup = false        # Settings → General (autostart plugin)
-quick_send = true                # legacy: the chat-first palette has no agent picker to skip (kept for config compat)
+quick_send = true                # legacy: the palette has nothing to skip (kept for config compat)
 notifications = true             # desktop banners for handoff milestones
 appearance = "system"            # "system" | "light" | "dark"
 ui_opacity = 1.0                 # palette + Settings glass opacity (0.4–1.0); Settings slider

@@ -71,7 +71,7 @@ fn install_hotkey(app: &AppHandle, shortcut: Shortcut) -> Result<Shortcut, Strin
     app.global_shortcut()
         .on_shortcut(shortcut, |app, _shortcut, event| {
             if event.state() == ShortcutState::Pressed {
-                open_palette(app);
+                toggle_palette(app);
             }
         })
         .map_err(|e| format!("could not register global shortcut: {e}"))?;
@@ -141,7 +141,6 @@ fn main() {
             };
             app.manage(shared_state);
             app.manage(PendingSettingsTab::default());
-            app.manage(PaletteLastHeight::default());
 
             // Settings is *not* created at launch — only when the user opens
             // it. That avoids a second WebKit process (and the system
@@ -162,7 +161,6 @@ fn main() {
                 .transparent(true)
                 .background_color(tauri::window::Color(0, 0, 0, 0))
                 .shadow(false)
-                .center()
                 .visible(false);
             #[cfg(target_os = "macos")]
             let palette_builder = palette_builder.effects(
@@ -172,9 +170,10 @@ fn main() {
                     .radius(PALETTE_CORNER_RADIUS)
                     .build(),
             );
-            let _window = palette_builder.build()?;
+            let palette = palette_builder.build()?;
+            place_palette(&palette);
             #[cfg(target_os = "macos")]
-            clip_palette_corners(&_window, PALETTE_CORNER_RADIUS);
+            clip_palette_corners(&palette, PALETTE_CORNER_RADIUS);
 
             // Apply the persisted appearance to native chrome; frontend
             // mirrors it into CSS from `app_info` / `appearance:changed`.
@@ -353,6 +352,29 @@ fn sync_live_settings(app: &AppHandle) {
     );
 }
 
+fn show_and_focus(window: &tauri::WebviewWindow) {
+    // Undoes the app-level hide in `hide_palette`.
+    #[cfg(target_os = "macos")]
+    let _ = window.app_handle().show();
+    let _ = window.show();
+    let _ = window.unminimize();
+    let _ = window.set_focus();
+}
+
+/// The hotkey: hides the palette when the user is in it, otherwise shows it
+/// where they left it.
+fn toggle_palette(app: &AppHandle) {
+    let in_use = app.get_webview_window("main").is_some_and(|w| {
+        w.is_visible().unwrap_or(false) && w.is_focused().unwrap_or(false)
+    });
+    if in_use {
+        let _ = app.emit("palette:hidden", ());
+        hide_palette(app.clone());
+    } else {
+        open_palette(app);
+    }
+}
+
 /// Shows + focuses the palette window and tells the frontend to refresh.
 /// Opens clean — no clipboard capture (removed by request).
 fn open_palette(app: &AppHandle) {
@@ -362,18 +384,9 @@ fn open_palette(app: &AppHandle) {
     sync_live_settings(app);
     let _ = app.emit("palette:open", ());
     if let Some(window) = app.get_webview_window("main") {
-        // The palette always reopens on the unfolded picker; size it before
-        // showing so it never flashes a stale panel height.
-        let height = app
-            .try_state::<PaletteLastHeight>()
-            .map(|h| *h.0.lock().unwrap_or_else(|e| e.into_inner()))
-            .unwrap_or(PALETTE_DEFAULT_HEIGHT);
-        let _ = window.set_size(tauri::LogicalSize::new(PALETTE_WIDTH, height));
         #[cfg(target_os = "macos")]
         clip_palette_corners(&window, PALETTE_CORNER_RADIUS);
-        let _ = window.show();
-        let _ = window.set_focus();
-        let _ = window.unminimize();
+        show_and_focus(&window);
     }
 }
 
@@ -381,9 +394,7 @@ fn open_palette(app: &AppHandle) {
 /// stable id is given (tray rows), otherwise the plain list ("Show all…").
 fn open_history(app: &AppHandle, handoff_id: Option<String>) {
     if let Some(window) = app.get_webview_window("main") {
-        let _ = window.show();
-        let _ = window.set_focus();
-        let _ = window.unminimize();
+        show_and_focus(&window);
     }
     match handoff_id {
         Some(id) => {
@@ -839,6 +850,13 @@ fn settings_window_builder(
 /// Shows (and creates, if needed) the Settings window, optionally switching
 /// to a specific tab ("agents" | "general" | "about").
 fn open_settings(app: &AppHandle, tab: Option<&str>) {
+    // The palette floats above every window, so it would cover Settings.
+    if let Some(palette) = app.get_webview_window("main") {
+        if palette.is_visible().unwrap_or(false) {
+            let _ = app.emit("palette:hidden", ());
+            let _ = palette.hide();
+        }
+    }
     // Record the requested tab first so a fast open (window still loading,
     // or created on demand) cannot lose the request to an event race.
     if let Some(tab) = tab {
@@ -862,9 +880,7 @@ fn open_settings(app: &AppHandle, tab: Option<&str>) {
             }
         },
     };
-    let _ = window.show();
-    let _ = window.unminimize();
-    let _ = window.set_focus();
+    show_and_focus(&window);
     // Resync from the source of truth in case this window predates a change
     // made elsewhere (e.g. an edited config), so the slider always reflects
     // the same value the palette is showing.
@@ -881,14 +897,16 @@ fn open_settings(app: &AppHandle, tab: Option<&str>) {
 #[derive(Default)]
 struct PendingSettingsTab(Mutex<Option<String>>);
 
-/// Palette window width (points). The height follows the UI: unfolded picker
-/// height on home, or panel height for chat/history.
-const PALETTE_WIDTH: f64 = 480.0;
+/// Palette window width (points). The height follows the UI: the list fits its
+/// content, chat and history have a fixed height.
+const PALETTE_WIDTH: f64 = 600.0;
 /// Height bounds the frontend may request, so a bad measurement can never
 /// produce an unusable window.
 const PALETTE_MIN_HEIGHT: f64 = 180.0;
 const PALETTE_MAX_HEIGHT: f64 = 640.0;
-/// Default unfolded picker height before the frontend has measured anything.
+/// Height of the chat and history cards (`PANEL_CARD_HEIGHT` in the UI).
+const PALETTE_CHAT_HEIGHT: f64 = 500.0;
+/// List height before the frontend has measured anything.
 const PALETTE_DEFAULT_HEIGHT: f64 = 440.0;
 #[cfg(target_os = "macos")]
 const PALETTE_CORNER_RADIUS: f64 = 22.0;
@@ -940,14 +958,19 @@ fn clip_palette_corners(window: &tauri::WebviewWindow, radius: f64) {
     }
 }
 
-/// The last picker height the palette reported. Applied before the window is
-/// shown, so it opens cleanly at its unfolded picker size.
-struct PaletteLastHeight(Mutex<f64>);
-
-impl Default for PaletteLastHeight {
-    fn default() -> Self {
-        Self(Mutex::new(PALETTE_DEFAULT_HEIGHT))
-    }
+/// Puts the palette in the middle of the main display, a little above centre.
+/// It keeps its top edge as it grows, and stays wherever the user drags it.
+fn place_palette(window: &tauri::WebviewWindow) {
+    let Ok(Some(monitor)) = window.primary_monitor() else {
+        return;
+    };
+    let scale = monitor.scale_factor();
+    let screen = monitor.size().to_logical::<f64>(scale);
+    let origin = monitor.position().to_logical::<f64>(scale);
+    let _ = window.set_position(tauri::LogicalPosition::new(
+        origin.x + (screen.width - PALETTE_WIDTH) / 2.0,
+        origin.y + ((screen.height - PALETTE_CHAT_HEIGHT) * 0.4).max(0.0),
+    ));
 }
 
 /// Clamps a requested palette height to the allowed range (NaN → default).
@@ -959,19 +982,10 @@ fn clamp_palette_height(height: f64) -> f64 {
     }
 }
 
-/// Resizes the palette window to `height` (width fixed). `compact` marks the
-/// picker-only size, remembered for the next open.
+/// Resizes the palette window to `height` (width fixed).
 #[tauri::command]
-fn set_palette_height(
-    app: AppHandle,
-    remembered: tauri::State<PaletteLastHeight>,
-    height: f64,
-    compact: bool,
-) -> Result<(), String> {
+fn set_palette_height(app: AppHandle, height: f64) -> Result<(), String> {
     let height = clamp_palette_height(height);
-    if compact {
-        *remembered.0.lock().unwrap_or_else(|e| e.into_inner()) = height;
-    }
     let window = app
         .get_webview_window("main")
         .ok_or_else(|| "palette window not found".to_string())?;
@@ -1285,10 +1299,11 @@ fn set_agent_enabled(
         .map_err(|e| e.to_string())
 }
 
-/// Opens the Settings window (invoked by the palette's gear button).
+/// Opens the Settings window from the palette, optionally on one tab, or on
+/// the keyboard shortcuts ("shortcuts").
 #[tauri::command]
-fn open_settings_window(app: AppHandle) {
-    open_settings(&app, None);
+fn open_settings_window(app: AppHandle, tab: Option<String>) {
+    open_settings(&app, tab.as_deref());
 }
 
 /// Reveals the config file in the platform file manager.
@@ -1467,6 +1482,12 @@ fn open_url(url: String) -> Result<(), String> {
 fn hide_palette(app: AppHandle) {
     if let Some(window) = app.get_webview_window("main") {
         let _ = window.hide();
+    }
+    // macOS keeps an app active after its last window hides; hiding the app
+    // gives the keyboard back to the one the user came from.
+    #[cfg(target_os = "macos")]
+    if app.get_webview_window("settings").is_none() {
+        let _ = app.hide();
     }
 }
 

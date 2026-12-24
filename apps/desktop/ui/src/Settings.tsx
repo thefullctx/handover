@@ -72,7 +72,13 @@ export default function SettingsApp() {
     void reload();
   }, [reload]);
 
+  /** The palette asked for the shortcuts, which sit at the end of General. */
+  const [toShortcuts, setToShortcuts] = useState(false);
   const applyTab = useCallback((raw: unknown) => {
+    if (raw === "shortcuts") {
+      setTab("general");
+      setToShortcuts(true);
+    }
     if (TABS.some((t) => t.id === raw)) setTab(raw as SettingsTab);
   }, []);
 
@@ -282,6 +288,8 @@ export default function SettingsApp() {
             <div className="settings-body">
               <GeneralSection
                 info={info}
+                showShortcuts={toShortcuts}
+                onShortcutsShown={() => setToShortcuts(false)}
                 onInfoChange={(patch) => setInfo((i) => (i ? { ...i, ...patch } : i))}
                 onError={setError}
               />

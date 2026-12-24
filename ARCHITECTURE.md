@@ -150,7 +150,7 @@ the inherited PATH plus `~/.local/bin`, `~/bin` and the Homebrew dirs before spa
 
 ### Live chat (palette)
 
-The palette's "Keep chatting" opens a threaded conversation that keeps resuming the SAME
+Each agent has one threaded conversation, held until the app quits, that keeps resuming the SAME
 session: every message is sent through `send_handoff` with the explicit `session_id`
 (never left to freshest-resolution), so the agent keeps the conversation context
 in-session. Two deliberate design points:
@@ -271,9 +271,8 @@ referenced by identity, grouped by day, and re-sent.
 
 Consumers of the buffer:
 
-- **Palette** — the history view groups entries by Today / Yesterday, with per-row
-  **open · retry · duplicate · copy result · send to another agent** and a **Clear
-  history** action.
+- **Palette** — a searchable list; an opened result offers keep chatting, copy, ask again and
+  another agent. **Clear history** empties the buffer.
 - **Tray menu** — a *Recent Handoffs* submenu (rebuilt after each handoff) whose rows open
 the matching result in the palette.
 - **HTTP API** — `GET /history` (authenticated) returns the buffer for CLI/API clients.
@@ -294,14 +293,13 @@ follows symlinks (a planted session file cannot redirect a handoff).
 window, else `idle` (within the 7-day staleness cutoff). It reaches the palette as
 `PalettePayload.sessions` on every open. On top of the session signal, each agent carries
 an `AgentStatus.running` flag from a live process check (`pgrep` on the agent's configured
-command, `sh -c` wrappers skipped, whole-path-component matching so `omp` never lights up
-for `MTLCompilerService`): the UI's green status dot requires the process to actually be
-running (or the session actively writing), so a leftover session file for a dead agent
-reads offline and an open TUI (Hermes) reads online even during a quiet stretch.
+command, `sh -c` wrappers skipped, whole-path-component matching so `omp` never matches
+`MTLCompilerService`). `handover agents` and the API report it; the palette shows what an agent
+is doing instead (needs you, new reply, working, ready), computed in `lib/home.ts`.
 
 **Live refresh:** while the palette is visible (home/chat steps), the frontend re-fetches
 the payload every `STATUS_POLL_MS` (4s; injectable for tests). The merge is status-only —
-open menu state, chat thread, and composer draft survive every tick — and polling stops on
+the order, the selected agent, chats and drafts survive every tick — and polling stops on
 history/result screens or when hidden.
 
 **Provider health** (`daemon/src/provider_health.rs`): an installed binary can still fail
@@ -508,15 +506,13 @@ overridden with `HANDOVER_PORT`; the token with `HANDOVER_TOKEN`.
 
 Two windows, one frontend (the React bundle routes by window label):
 
-- **Palette** (`main`) — a borderless, always-on-top window, 520pt wide, whose height
-  follows the UI (`usePaletteSize` + the `set_palette_height` command): **compact** on
-  the plain picker (header, trigger, hint line), **expanded** by the agent menu's room
-  for the open menu, the chat and every other panel — never taller; extra agents scroll
-  inside the menu. The window really resizes (a tall transparent window would swallow
-  clicks behind it); growing resizes first and animates the card into it, shrinking
-  animates first and resizes last. Rust remembers the last compact height and applies
-  it before showing, so the palette reopens compact without a flash. Shown by the
-  global hotkey, hidden on Escape. With no
+- **Palette** (`main`) — a borderless, always-on-top window, 600pt wide, whose height
+  follows the UI (`usePaletteSize` + the `set_palette_height` command): the list fits its
+  content up to 500pt, chat and history are 500pt. The window really resizes (a tall
+  transparent window would swallow clicks behind it); growing resizes first and animates the
+  card into it, shrinking animates first and resizes last. The global hotkey toggles it: it
+  hides when focused, otherwise it shows as it was left. On macOS hiding also hides the *app*
+  (unless Settings is open), which is what returns the keyboard to the previous app. With no
   native chrome, the header strip doubles as the window drag region
   (`data-tauri-drag-region`). A handoff in flight is never cancelled by hiding it.
 - **Settings** (`settings`) — created **only when opened** (menu / `⌘,` / tray / gear).
@@ -533,44 +529,35 @@ an Accessibility issue.
 the full-color app mark. Both are generated from the brand kit (`brand/`, see its
 README), not edited by hand.
 
-**Glass / opacity:** CSS tokens use `rgba(..., var(--ui-opacity))`. `general.ui_opacity`
-(0.4–1.0) is edited in Settings → General and broadcast as `ui-opacity:changed` so
-palette and Settings stay in sync. Both windows are transparent so the alpha is visible.
+**Glass / opacity:** on macOS the window is native Liquid Glass with a tint on top. The tint's
+alpha is `--glass-base + --glass-range × --ui-opacity` (`tokens.css`), and `general.ui_opacity`
+(0.4–1.0) comes from Settings → General via `ui-opacity:changed`. The base is as low as text
+contrast allows: `contrast.test.ts` holds every text colour to 4.5:1 over a black and a white
+backdrop at both ends of the slider. With *Reduce transparency* on, the glass is solid.
 
-The UI is chat-first: the palette opens on a single merged surface — `AgentDropdown`
-(trigger naming the current agent; menu rows are logo + name + one status dot,
-green/red/amber, a mono detail on the right — `working`, `session · <time>`,
-`installed` — and `blocked · approve?` or the provider-down reason as the only
-sub-lines) directly above `ChatView` (threaded chat that resumes the agent's live
-session, composer opens clean — the clipboard is never read, only dropped text/files
-pre-fill it — `Enter` sends / `Shift+Enter` newline, inline Approve/Deny for blocked
-sessions, a live in-flight reply, and Stop). Picking an agent
-swaps the thread in place; there is no separate landing screen (`ChatHome` was removed).
-`ResultPanel`, `HistoryList`, `WelcomeOverlay`, `ShortcutSheet` and `ErrorState`
-round out the rest, all over a typed IPC layer (`lib/tauri.ts`), with a design-token CSS
-split (`tokens.css` / `palette.css` / `settings.css` / `fonts.css`). The visual language
-matches the palette shown on the website — a solid floating card (16px radius, hairline
-border, one soft shadow; the opacity setting can still make it translucent), 8–12px
-controls, small mono caps for group labels, mono meta and keycaps, a three-square
-thinking loader — in the brand's monochrome palette (ink accent in light mode, snow in
-dark, colour only for status) with Geist / Geist Mono (bundled, OFL). It lives entirely
-in the tokens and stylesheets; components consume tokens and never hard-code colors. The brand mark is drawn inline (`HandoverMark` in `Icons.tsx`).
-First-run onboarding is a teach-by-doing overlay (dismissed by the hotkey again); a `?`
-cheat sheet lists the shortcuts; drag-and-drop capture accepts text via DOM events and
-file paths via Tauri's native `tauri://drag-enter/leave/drop` events (WKWebView blocks
-`dataTransfer.files`).
+The palette is message-first. `App.tsx` owns navigation, conversations and drafts;
+`lib/home.ts` holds the list's rules as pure functions (status and context line per agent,
+order, `@` lookup, the text that is sent). `Composer` is the one text box, used by the list and
+by `ChatView`; `AgentList`, `HistoryList`, `ResultPanel`, `WelcomeOverlay` and `ErrorState` are
+the rest, over a typed IPC layer (`lib/tauri.ts`). Two rules keep a message from reaching the
+wrong agent: the selection is an agent id, not a row number, and the order is computed only
+when the list is shown. Colours come from the system blue and `tokens.css`; type is San
+Francisco. The only motion is the window resize and the ball in `HandoverMark` while an agent
+works. Dropped text arrives via DOM events and files via Tauri's native
+`tauri://drag-enter/leave/drop` events (WKWebView blocks `dataTransfer.files`).
 
 **Event contract** (Rust → frontend):
 
 | Event | Payload | Meaning |
 |---|---|---|
-| `palette:open` | – | global hotkey pressed — show the sheet |
+| `palette:open` | – | the palette is being shown |
+| `palette:hidden` | – | the hotkey or Settings hid the palette |
 | `palette:history` / `palette:handoff` | `id?` | open the history view / a specific handoff |
 | `handoff:started` | `{ id, agent_id, prompt_len }` | send began — rendered prompt byte size; `agent_id` ties streamed output to that agent's conversation |
 | `handoff:output` | `{ id, stream, chunk }` | live stdout/stderr chunk |
 | `appearance:changed` | `system \| light \| dark` | re-theme CSS tokens live |
 | `ui-opacity:changed` | `f64` (0.4–1.0) | update `--ui-opacity` on every webview |
-| `settings:tab` | `tab` | switch the Settings tab |
+| `settings:tab` | `tab` | switch the Settings tab (`shortcuts` = General, at the shortcuts) |
 | `tauri://drag-enter/leave/drop` | `{ paths }` (drop) | external file drags |
 
 The production bundle ships a Content Security Policy (`app.security.csp`) — never

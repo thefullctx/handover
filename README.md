@@ -11,7 +11,7 @@ It is a native utility: you see an error, press a hotkey, pick the agent that is
 running, and keep chatting with it in a couple of keystrokes.
 
 ```
-⌘⇧A  →  pick agent  →  chat
+⌘⇧A  →  write  →  ↵
 ```
 
 The target is 2–3 keystrokes from seeing a problem to a successful handoff.
@@ -20,7 +20,7 @@ The target is 2–3 keystrokes from seeing a problem to a successful handoff.
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/demo-dark.gif">
     <source media="(prefers-color-scheme: light)" srcset="docs/demo-light.gif">
-    <img src="docs/demo-light.gif" width="520" alt="Handover in use: ⌘⇧A opens the palette, a build log is dropped onto it, Claude Code is picked from the agent list, and the reply comes back.">
+    <img src="docs/demo-light.gif" width="520" alt="Handover in use: a message is written in the palette, Claude Code is picked from the agent list, and its reply arrives as it is written.">
   </picture>
   <br>
   <sub>Handover in use</sub>
@@ -34,18 +34,15 @@ The target is 2–3 keystrokes from seeing a problem to a successful handoff.
 ## How it works
 
 1. You see something on your computer: an error, a log line, a file, a URL.
-2. Press the global hotkey (`⌘⇧A` / `Super+Shift+A`). The palette opens with a clean
-   composer; the clipboard is never read.
-3. Optionally, drop a file or text onto the palette to pre-fill your message.
-4. Pick an agent from the always-unfolded palette (or type to filter). Agents
-   on your machine are grouped **Running now** and **Available**, each with a
-   status dot: **green** when its process is actually running, **neutral gray**
-   when installed idle, and **amber** when its model provider is unreachable.
-5. The chat opens right inside the palette, resuming the agent's live session
-   when it has one. `Enter` sends your message verbatim.
-6. A thinking animation shows while the agent works, then its reply lands in the
-   thread. **Stop** ends it early. After the first time it's
-   `⌘⇧A → Enter`.
+2. Press the global hotkey (`⌘⇧A` / `Super+Shift+A`) from any app. The clipboard is never read.
+3. Write your message, or drop files or text onto the palette.
+4. Pick who gets it with `↑↓`, or type `@` and a name. Agents that need you come first, then
+   new replies, agents at work, and agents that are ready. Each row says what a send will do:
+   continue your session, or start a new one.
+5. `Enter` sends your message exactly as you wrote it. The reply appears in the same window,
+   as it is written when the agent supports that. **Stop** ends it early.
+6. Press the hotkey again to go back to work. The agent carries on, and Handover notifies you
+   when it answers.
 
 Everything runs locally. Nothing is uploaded anywhere unless the agent you choose does so.
 
