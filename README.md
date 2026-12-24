@@ -61,8 +61,9 @@ drag `Handover.app` into Applications. One binary covers both Apple Silicon and
 Intel.
 
 The first launch will say the developer cannot be verified. **This is expected** —
-the release is not signed with an Apple Developer certificate. Right-click the app,
-choose **Open**, and confirm; that warning does not come back.
+the release is not signed with an Apple Developer certificate. Open it once,
+then go to System Settings → Privacy & Security and click **Open Anyway**; that warning
+does not come back.
 
 Then give it Accessibility permission (System Settings → Privacy & Security →
 Accessibility) so the global hotkey works.
