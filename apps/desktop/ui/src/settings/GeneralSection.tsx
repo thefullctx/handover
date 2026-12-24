@@ -115,13 +115,16 @@ export default function GeneralSection({ info, onInfoChange, onError }: Props) {
     const parts: string[] = [];
     const isMac = navigator.platform.toLowerCase().includes("mac");
     if (e.metaKey && isMac) parts.push("Cmd");
-    else if (e.ctrlKey && !isMac) parts.push("Ctrl");
+    if (e.ctrlKey) parts.push("Ctrl");
     if (e.altKey) parts.push("Alt");
     if (e.shiftKey) parts.push("Shift");
 
     const key = e.key;
     let code: string;
-    if (/^[a-zA-Z0-9]$/.test(key)) code = key.toUpperCase();
+    // The physical key: ⌥ and ⇧ change `key` ("¡", "!") but not `code`.
+    const physical = /^(?:Key([A-Z])|Digit([0-9]))$/.exec(e.code);
+    if (physical) code = physical[1] ?? physical[2];
+    else if (/^[a-zA-Z0-9]$/.test(key)) code = key.toUpperCase();
     else if (key.startsWith("F") && /^F([1-9]|1[0-9]|2[0-4])$/.test(key)) code = key;
     else if (["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"].includes(key))
       code = key.replace("Arrow", "");
@@ -151,11 +154,18 @@ export default function GeneralSection({ info, onInfoChange, onError }: Props) {
         setRecording(false);
         return;
       }
+      if (["Meta", "Control", "Alt", "Shift"].includes(e.key)) return;
       const accel = acceleratorFromEvent(e);
       if (!accel) {
-        setRecordError("Include a key, e.g. ⌘⇧K.");
+        setRecordError("That key can't be used. Try a letter, e.g. ⌘⇧K.");
         return;
       }
+      // Without one of these the shortcut would swallow ordinary typing.
+      if (!/CmdOrCtrl|Ctrl|Alt/.test(accel) && !/^(Shift\+)?F\d+$/.test(accel)) {
+        setRecordError("Include ⌘, ⌃ or ⌥, e.g. ⌘⇧K.");
+        return;
+      }
+      setRecordError("");
       setRecording(false);
       setSavingShortcut(true);
       try {

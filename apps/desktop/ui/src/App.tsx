@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent } from "react";
 import { AgentLogo, HandoverMark, Icon } from "./Icons";
+import { isComposing } from "./lib/keys";
 import { usePaletteSize } from "./lib/usePaletteSize";
 import AgentPicker, { isAgentRunning, type PickerGroup, type PickerItem } from "./components/AgentPicker";
 import ChatView from "./components/ChatView";
@@ -8,7 +9,7 @@ import HistoryList from "./components/HistoryList";
 import ResultPanel from "./components/ResultPanel";
 import ShortcutSheet from "./components/ShortcutSheet";
 import WelcomeOverlay from "./components/WelcomeOverlay";
-import { captureSnippet, byteLength, failureMessage, fmtDuration, outcomeTitle, replySnippet, truncate } from "./lib/format";
+import { captureSnippet, byteLength, cleanReply, failureMessage, fmtDuration, outcomeTitle, replySnippet, truncate } from "./lib/format";
 import {
   approveSession,
   clearHistory,
@@ -30,6 +31,7 @@ import type {
   AgentMetaStatus,
   ApprovalResult,
   Capture,
+  ChatThread,
   ChatTurn,
   DroppedFile,
   GalleryAgent,
@@ -38,6 +40,7 @@ import type {
   LiveSession,
   PalettePayload,
   PaletteStep,
+  PendingSend,
   SendOutcome,
 } from "./lib/types";
 import { WELCOME_STORAGE_KEY } from "./lib/types";
@@ -57,6 +60,16 @@ export const STATUS_POLL_MS = 4000;
 
 /** Output idle for this long and the handoff reads as "Wrapping up". */
 const WRAPPING_IDLE_MS = 3000;
+
+/** Delay from send to the first output chunk, once there is one. */
+function firstResponseMs(p: PendingSend): number | null {
+  return p.firstChunkAt === null ? null : Math.max(0, p.firstChunkAt - p.startedAt);
+}
+
+function sendPhase(p: PendingSend, now: number): HandoffPhase {
+  if (p.lastChunkAt === null) return "sending";
+  return now - p.lastChunkAt > WRAPPING_IDLE_MS ? "wrapping" : "responding";
+}
 
 /** First available agent index in the flat picker list (0 when none are available). */
 function firstSelectableIndex(list: PickerItem[]): number {
@@ -83,27 +96,17 @@ export default function App() {
   const [errorText, setErrorText] = useState("");
   const [history, setHistory] = useState<SendOutcome[]>([]);
   const [fromHistory, setFromHistory] = useState(false);
-  const [elapsed, setElapsed] = useState(0);
   /** Session order of recently used agent ids, most recent first. */
   const [recentIds, setRecentIds] = useState<string[]>([]);
-  /** Live-streamed agent output while sending. */
-  const [live, setLive] = useState("");
-  /** Byte length of the rendered prompt, straight from `handoff:started`. */
-  const [promptBytes, setPromptBytes] = useState<number | null>(null);
-  /** Wall-clock stamps behind the activity section. */
-  const [sendStartedAt, setSendStartedAt] = useState<number | null>(null);
-  const [firstChunkAt, setFirstChunkAt] = useState<number | null>(null);
-  const [lastChunkAt, setLastChunkAt] = useState<number | null>(null);
-  const sendStartedAtRef = useRef<number | null>(null);
-  const firstChunkAtRef = useRef<number | null>(null);
-  const promptBytesRef = useRef<number | null>(null);
   const [now, setNow] = useState(() => Date.now());
-  /** Live chat thread (resumes the same session). */
-  const [chatTurns, setChatTurns] = useState<ChatTurn[]>([]);
-  const [chatSessionId, setChatSessionId] = useState<string | null>(null);
-  const [chatSessionExplicit, setChatSessionExplicit] = useState(false);
-  const [chatAgent, setChatAgent] = useState<AgentMeta | null>(null);
-  const [chatPendingText, setChatPendingText] = useState<string | null>(null);
+  /** Conversations by agent id. An idle one is dropped when you leave it; one
+   *  still waiting for (or holding an unseen) reply is kept to come back to. */
+  const [threads, setThreads] = useState<Record<string, ChatThread>>({});
+  const threadsRef = useRef(threads);
+  const threadKeyRef = useRef(0);
+  /** The agent whose conversation is open in the chat view. */
+  const [chatAgentId, setChatAgentId] = useState<string | null>(null);
+  const chatAgentIdRef = useRef<string | null>(null);
   /** Composer prefill — dropped context. */
   const [draft, setDraft] = useState("");
   const [draftSignal, setDraftSignal] = useState(0);
@@ -125,15 +128,14 @@ export default function App() {
   /** Top filter input for the always-unfolded agent picker. */
   const filterInputRef = useRef<HTMLInputElement>(null);
   const [filterQuery, setFilterQuery] = useState("");
-  const [highlight, setHighlight] = useState(0);
+  /** Highlighted agent by id, so a re-sort never moves it to another agent. */
+  const [highlightId, setHighlightId] = useState<string | null>(null);
 
   /** Compact pop-up agent switcher inside the chat header. */
   const chatSwitcherRef = useRef<HTMLDivElement>(null);
   const [chatMenuOpen, setChatMenuOpen] = useState(false);
 
   const generationRef = useRef(0);
-  const liveRef = useRef("");
-  const handoffIdRef = useRef<string | null>(null);
   const stepRef = useRef<PaletteStep>(step);
   const welcomePendingRef = useRef<boolean | null>(null);
   const showWelcomeRef = useRef(false);
@@ -160,12 +162,74 @@ export default function App() {
     stepRef.current = step;
   }, [step]);
 
+  // Mirrored in a ref: replies and streamed output land outside React's
+  // render cycle and must see the current conversations.
+  const updateThreads = useCallback(
+    (fn: (t: Record<string, ChatThread>) => Record<string, ChatThread>) => {
+      threadsRef.current = fn(threadsRef.current);
+      setThreads(threadsRef.current);
+    },
+    []
+  );
+
+  const patchThread = useCallback(
+    (key: number, fn: (t: ChatThread) => ChatThread) =>
+      updateThreads((all) => {
+        const id = Object.keys(all).find((k) => all[k].key === key);
+        return id === undefined ? all : { ...all, [id]: fn(all[id]) };
+      }),
+    [updateThreads]
+  );
+
+  const patchPending = useCallback(
+    (match: (t: ChatThread) => boolean, fn: (p: PendingSend) => PendingSend) => {
+      const t = Object.values(threadsRef.current).find((x) => x.pending && match(x));
+      if (t) patchThread(t.key, (x) => (x.pending ? { ...x, pending: fn(x.pending) } : x));
+    },
+    [patchThread]
+  );
+
+  /** Closes the open conversation, forgetting it unless a reply is still due. */
+  const leaveChat = useCallback(() => {
+    const id = chatAgentIdRef.current;
+    chatAgentIdRef.current = null;
+    setChatAgentId(null);
+    if (id === null) return;
+    const t = threadsRef.current[id];
+    const unseen = t?.unread && stepRef.current !== "chat";
+    if (t?.pending || unseen) return;
+    updateThreads(({ [id]: _left, ...rest }) => rest);
+  }, [updateThreads]);
+
+  /** Opens an agent's kept conversation, or starts the given one. */
+  const openChat = useCallback(
+    (agent: AgentMeta, fresh: Pick<ChatThread, "turns" | "sessionId" | "sessionExplicit">) => {
+      if (chatAgentIdRef.current !== agent.id) leaveChat();
+      updateThreads((all) => {
+        const kept = all[agent.id];
+        const thread =
+          kept && (kept.pending || kept.unread)
+            ? { ...kept, unread: false }
+            : { ...fresh, key: ++threadKeyRef.current, agent, pending: null, unread: false };
+        return { ...all, [agent.id]: thread };
+      });
+      chatAgentIdRef.current = agent.id;
+      setChatAgentId(agent.id);
+      setChatMenuOpen(false);
+      setStep("chat");
+    },
+    [leaveChat, updateThreads]
+  );
+
   const openSettings = useCallback(() => {
     void openSettingsWindow().catch(() => undefined);
   }, []);
 
   const refresh = useCallback(async () => {
-    generationRef.current += 1;
+    const openId = stepRef.current === "chat" ? chatAgentIdRef.current : null;
+    const open = openId === null ? undefined : threadsRef.current[openId];
+    const keepChat = !!open && (open.pending !== null || open.unread);
+    if (!keepChat) generationRef.current += 1;
     try {
       const [p, h] = await Promise.all([getPalettePayload(), getRecentHandoffs()]);
       setPayload(p);
@@ -174,36 +238,31 @@ export default function App() {
         const fromHistory = [...new Set(h.map((o) => o.agent_id))];
         return [...fromHistory, ...cur.filter((id) => !fromHistory.includes(id))].slice(0, 5);
       });
+      if (keepChat) {
+        // Mid-conversation: come back to it instead of resetting the palette.
+        patchThread(open.key, (t) => ({ ...t, unread: false }));
+        return;
+      }
       setDraft("");
       setDraftSignal((n) => n + 1);
       setFilterQuery("");
-      setHighlight(0);
+      setHighlightId(null);
       setChatMenuOpen(false);
       setOutcome(null);
       setErrorText("");
       setFromHistory(false);
-      setElapsed(0);
-      setLive("");
-      liveRef.current = "";
       setShowShortcuts(false);
       setDropError("");
       setApprovingAgent(null);
       setApprovalNote(null);
-      setPromptBytes(null);
-      setSendStartedAt(null);
-      setFirstChunkAt(null);
-      setLastChunkAt(null);
-      setChatTurns([]);
-      setChatSessionId(null);
-      setChatAgent(null);
-      setChatPendingText(null);
+      leaveChat();
       setStep("home");
       requestAnimationFrame(() => filterInputRef.current?.focus());
     } catch (e) {
       setErrorText(String(e));
       setStep("error");
     }
-  }, []);
+  }, [leaveChat, patchThread]);
 
   const dismissWelcome = useCallback(() => {
     try {
@@ -267,19 +326,18 @@ export default function App() {
     return () => document.removeEventListener("mousedown", onDown);
   }, [chatMenuOpen]);
 
-  // Live elapsed timer while a handoff is running.
+  const chatThread = chatAgentId === null ? undefined : threads[chatAgentId];
+  const chatAgent = chatThread?.agent ?? null;
+  const pendingSend = chatThread?.pending ?? null;
+  const waiting = step === "chat" && pendingSend !== null;
+
+  // Ticks the elapsed timer and phase while a visible handoff is running.
   useEffect(() => {
-    if (step !== "chat") {
-      setElapsed(0);
-      return;
-    }
-    const started = Date.now();
-    const id = window.setInterval(() => {
-      setElapsed(Math.floor((Date.now() - started) / 1000));
-      setNow(Date.now());
-    }, 500);
+    if (!waiting) return;
+    setNow(Date.now());
+    const id = window.setInterval(() => setNow(Date.now()), 500);
     return () => window.clearInterval(id);
-  }, [step]);
+  }, [waiting, pendingSend?.startedAt]);
 
   // Live process lights: surgical payload refresh while the palette is open.
   useEffect(() => {
@@ -437,22 +495,29 @@ export default function App() {
       unlisteners.push(fn)
     );
     listen<{ id: string; stream: string; chunk: string }>("handoff:output", (e) => {
-      if (stepRef.current !== "chat") return;
-      if (e.payload.id !== handoffIdRef.current) return;
-      let text = liveRef.current + e.payload.chunk;
-      if (text.length > 500_000) text = text.slice(-500_000);
-      liveRef.current = text;
-      setLive(text);
+      const { id, chunk } = e.payload;
       const at = Date.now();
-      setFirstChunkAt((prev) => (prev === null ? at : prev));
-      setLastChunkAt(at);
-      if (firstChunkAtRef.current === null) firstChunkAtRef.current = at;
+      patchPending(
+        (t) => t.pending?.handoffId === id,
+        (p) => ({
+          ...p,
+          live: (p.live + chunk).slice(-500_000),
+          firstChunkAt: p.firstChunkAt ?? at,
+          lastChunkAt: at,
+        })
+      );
     }).then((fn) => unlisteners.push(fn));
-    listen<{ id: string; prompt_len: number }>("handoff:started", (e) => {
-      handoffIdRef.current = e.payload.id;
-      setPromptBytes(e.payload.prompt_len);
-      promptBytesRef.current = e.payload.prompt_len;
-    }).then((fn) => unlisteners.push(fn));
+    listen<{ id: string; agent_id?: string | null; prompt_len: number }>(
+      "handoff:started",
+      (e) => {
+        const { id, agent_id, prompt_len } = e.payload;
+        const agentId = agent_id ?? chatAgentIdRef.current;
+        patchPending(
+          (t) => t.agent.id === agentId && t.pending?.handoffId === null,
+          (p) => ({ ...p, handoffId: id, promptBytes: prompt_len })
+        );
+      }
+    ).then((fn) => unlisteners.push(fn));
     listen("tauri://drag-enter", () => setDragActive(true)).then((fn) =>
       unlisteners.push(fn)
     );
@@ -468,7 +533,7 @@ export default function App() {
     return () => {
       unlisteners.forEach((fn) => fn());
     };
-  }, [refresh, openHistory, onPaletteOpen, applyDroppedFiles]);
+  }, [refresh, openHistory, onPaletteOpen, applyDroppedFiles, patchPending]);
 
   // -------------------------------------------------------------------------
   // Agent grouping + filtering
@@ -479,7 +544,7 @@ export default function App() {
     const rank = (a: AgentMetaStatus): number => {
       const ri = recentIds.indexOf(a.meta.id);
       if (ri >= 0) return ri;
-      return 10;
+      return a.meta.id === payload.default_agent_id ? 10 : 11;
     };
     return [...payload.agents].sort(
       (a, b) => rank(a) - rank(b) || a.meta.name.localeCompare(b.meta.name)
@@ -529,141 +594,137 @@ export default function App() {
 
   const pickerItems = useMemo(() => pickerGroups.flatMap((g) => g.items), [pickerGroups]);
 
+  const highlightedAt = pickerItems.findIndex(
+    (it) => it.agent.meta.id === highlightId && it.agent.status.available
+  );
+  const highlight = highlightedAt >= 0 ? highlightedAt : firstSelectableIndex(pickerItems);
+  const setHighlight = useCallback(
+    (i: number) => setHighlightId(pickerItems[i]?.agent.meta.id ?? null),
+    [pickerItems]
+  );
+
   // -------------------------------------------------------------------------
   // Send (chat)
   // -------------------------------------------------------------------------
 
-  const doSend = useCallback(
-    async (agent: AgentMeta, capture: Capture, opts?: { sessionId?: string | null }) => {
-      const gen = generationRef.current;
-      const action = payload?.actions.find((a) => a.id === "ask") ?? ASK_ACTION;
-      setStep("chat");
-      setElapsed(0);
-      liveRef.current = "";
-      handoffIdRef.current = null;
-      setLive("");
-      const startedAt = Date.now();
-      setSendStartedAt(startedAt);
-      setPromptBytes(null);
-      setFirstChunkAt(null);
-      setLastChunkAt(null);
-      sendStartedAtRef.current = startedAt;
-      firstChunkAtRef.current = null;
-      promptBytesRef.current = null;
-
-      const measured = () => ({
-        promptBytes: promptBytesRef.current,
-        firstResponseMs:
-          sendStartedAtRef.current !== null && firstChunkAtRef.current !== null
-            ? Math.max(0, firstChunkAtRef.current - sendStartedAtRef.current)
-            : null,
-      });
-      await new Promise<void>((r) => requestAnimationFrame(() => r()));
-
-      const appendFailedTurn = (out: SendOutcome) => {
-        setChatTurns((t) => [...t, { prompt: out.prompt, outcome: out, ...measured() }]);
-        setChatPendingText(null);
-        setOutcome(out);
-        setStep("chat");
-      };
-
-      try {
-        const res = await sendHandoff(action.id, agent.id, capture, opts?.sessionId ?? null);
-        setRecentIds((cur) => [agent.id, ...cur.filter((id) => id !== agent.id)].slice(0, 5));
-        if (gen !== generationRef.current) return;
-        setOutcome(res);
-        if (res.ok) {
-          if (res.session_id) {
-            setChatSessionId(res.session_id);
-            setChatSessionExplicit(true);
-          }
-          setChatTurns((t) => [...t, { prompt: res.prompt, outcome: res, ...measured() }]);
-          setChatPendingText(null);
-          setStep("chat");
-          const dur = res.receipt ? ` in ${fmtDuration(res.receipt.duration_ms)}` : "";
-          const firstLine = replySnippet(res);
-          const replyBit = firstLine ? ` - ${truncate(firstLine, 140)}` : "";
-          notify("Handover", `${res.agent_name} completed${dur}${replyBit}`);
-        } else {
-          const msg = failureMessage(res);
-          appendFailedTurn(res);
-          notify("Handover — handoff failed", msg);
-        }
-      } catch (e) {
-        const msg = String(e);
-        if (gen === generationRef.current) {
-          appendFailedTurn({
-            id: `chat-${Date.now()}`,
-            ok: false,
-            agent_id: agent.id,
-            agent_name: agent.name,
-            action_id: action.id,
-            capture,
-            created_at: new Date().toISOString(),
-            prompt: "",
-            receipt: null,
-            error: msg,
-          });
-        }
-        notify("Handover — handoff failed", msg);
-      }
-    },
-    [payload, notify]
-  );
-
-  const chooseAgent = useCallback((item: PickerItem) => {
-    const { agent, session } = item;
-    if (!agent.status.available) return;
-    setChatMenuOpen(false);
-    setFilterQuery("");
-    setChatAgent(agent.meta);
-    setChatSessionId(session?.session_id ?? null);
-    setChatSessionExplicit(false);
-    setChatTurns([]);
-    setChatPendingText(null);
-    setStep("chat");
-  }, []);
-
-  const enterChat = useCallback(() => {
-    if (!outcome) return;
-    const sameThread =
-      chatSessionId !== null &&
-      chatAgent?.id === outcome.agent_id &&
-      outcome.session_id === chatSessionId;
-    if (!sameThread) {
-      setChatAgent({
-        id: outcome.agent_id,
-        name: outcome.agent_name,
-        description: "",
-        kind: "command",
-      });
-      setChatSessionId(outcome.session_id ?? null);
-      setChatSessionExplicit(true);
-      setChatTurns([{ prompt: outcome.prompt, outcome }]);
-    }
-    setChatMenuOpen(false);
-    setChatPendingText(null);
-    setStep("chat");
-  }, [outcome, chatSessionId, chatAgent]);
-
   const sendChatMessage = useCallback(
-    async (text: string) => {
-      const t = text.trim();
-      if (!t || !chatAgent) return;
+    async (raw: string) => {
+      const text = raw.trim();
+      const id = chatAgentIdRef.current;
+      const thread = id === null ? undefined : threadsRef.current[id];
+      if (!text || !thread || thread.pending) return;
+      const { key, agent } = thread;
+      const action = payload?.actions.find((a) => a.id === "ask") ?? ASK_ACTION;
       const capture: Capture = {
         id: "",
         timestamp: new Date().toISOString(),
         source: { type: "manual", application: "handover" },
-        content: { type: "text", text: t },
+        content: { type: "text", text },
         metadata: { chat: "true" },
       };
-      setChatPendingText(t);
-      await doSend(chatAgent, capture, {
-        sessionId: chatSessionExplicit ? chatSessionId : null,
+      setDraft("");
+      const startedAt = Date.now();
+      patchThread(key, (t) => ({
+        ...t,
+        pending: {
+          text,
+          startedAt,
+          handoffId: null,
+          promptBytes: null,
+          firstChunkAt: null,
+          lastChunkAt: null,
+          live: "",
+        },
+      }));
+      await new Promise<void>((r) => requestAnimationFrame(() => r()));
+
+      let res: SendOutcome;
+      try {
+        res = await sendHandoff(
+          action.id,
+          agent.id,
+          capture,
+          thread.sessionExplicit ? thread.sessionId : null
+        );
+        setRecentIds((cur) => [agent.id, ...cur.filter((x) => x !== agent.id)].slice(0, 5));
+      } catch (e) {
+        res = {
+          id: `chat-${Date.now()}`,
+          ok: false,
+          agent_id: agent.id,
+          agent_name: agent.name,
+          action_id: action.id,
+          capture,
+          created_at: new Date().toISOString(),
+          prompt: "",
+          receipt: null,
+          error: String(e),
+        };
+      }
+
+      // The reply belongs to the conversation that asked, wherever the user is
+      // now. It never changes what is on screen.
+      const watching =
+        stepRef.current === "chat" &&
+        chatAgentIdRef.current === agent.id &&
+        document.hasFocus();
+      patchThread(key, (t) => {
+        const turn: ChatTurn = {
+          prompt: res.prompt,
+          outcome: res,
+          promptBytes: t.pending?.promptBytes ?? null,
+          firstResponseMs: t.pending ? firstResponseMs(t.pending) : null,
+        };
+        const adopted = res.ok ? res.session_id : null;
+        return {
+          ...t,
+          turns: [...t.turns, turn],
+          pending: null,
+          unread: !watching,
+          sessionId: adopted ?? t.sessionId,
+          sessionExplicit: adopted ? true : t.sessionExplicit,
+        };
+      });
+
+      if (res.ok) {
+        const dur = res.receipt ? ` in ${fmtDuration(res.receipt.duration_ms)}` : "";
+        const firstLine = replySnippet(res);
+        const replyBit = firstLine ? ` - ${truncate(firstLine, 140)}` : "";
+        notify("Handover", `${res.agent_name} completed${dur}${replyBit}`);
+      } else {
+        notify("Handover — handoff failed", failureMessage(res));
+      }
+    },
+    [payload, notify, patchThread]
+  );
+
+  const chooseAgent = useCallback(
+    ({ agent, session }: PickerItem) => {
+      if (!agent.status.available) return;
+      setFilterQuery("");
+      openChat(agent.meta, {
+        turns: [],
+        sessionId: session?.session_id ?? null,
+        sessionExplicit: false,
       });
     },
-    [chatAgent, chatSessionId, chatSessionExplicit, doSend]
+    [openChat]
   );
+
+  const enterChat = useCallback(() => {
+    if (!outcome) return;
+    // Still holding the conversation this result came from? Return to all of it.
+    const held = threadsRef.current[outcome.agent_id];
+    const same = !!held?.sessionId && held.sessionId === outcome.session_id;
+    openChat(
+      { id: outcome.agent_id, name: outcome.agent_name, description: "", kind: "command" },
+      {
+        turns: same ? held.turns : [{ prompt: outcome.prompt, outcome }],
+        sessionId: outcome.session_id ?? null,
+        sessionExplicit: true,
+      }
+    );
+  }, [outcome, openChat]);
 
   // -------------------------------------------------------------------------
   // Navigation / history
@@ -671,13 +732,13 @@ export default function App() {
 
   const goHome = useCallback(() => {
     setStep("home");
-    setChatAgent(null);
+    leaveChat();
     setChatMenuOpen(false);
     setFilterQuery("");
-    setHighlight(0);
+    setHighlightId(null);
     setFromHistory(false);
     requestAnimationFrame(() => filterInputRef.current?.focus());
-  }, []);
+  }, [leaveChat]);
 
   const goHistory = useCallback(() => {
     setChatMenuOpen(false);
@@ -691,21 +752,17 @@ export default function App() {
     setStep("done");
   }, []);
 
-  const retryFromHistory = useCallback((o: SendOutcome) => {
-    setChatAgent({
-      id: o.agent_id,
-      name: o.agent_name,
-      description: "",
-      kind: "command",
-    });
-    setChatSessionId(o.session_id ?? null);
-    setChatSessionExplicit(true);
-    setChatTurns([]);
-    setChatPendingText(null);
-    setDraft(captureSnippet(o.capture ?? null) ?? "");
-    setDraftSignal((n) => n + 1);
-    setStep("chat");
-  }, []);
+  const retryFromHistory = useCallback(
+    (o: SendOutcome) => {
+      setDraft(captureSnippet(o.capture ?? null) ?? "");
+      setDraftSignal((n) => n + 1);
+      openChat(
+        { id: o.agent_id, name: o.agent_name, description: "", kind: "command" },
+        { turns: [], sessionId: o.session_id ?? null, sessionExplicit: true }
+      );
+    },
+    [openChat]
+  );
 
   const resendWithAnotherFromHistory = useCallback(
     (o: SendOutcome) => {
@@ -726,19 +783,30 @@ export default function App() {
     }
   }, []);
 
-  // Clamp highlight and keep it on an available row whenever the list changes.
+  // Pin the highlight to an agent as soon as there is a list, so a later
+  // re-sort can't slide a different agent under Enter.
   useEffect(() => {
-    const len = pickerItems.length;
-    if (len === 0) {
-      if (highlight !== 0) setHighlight(0);
-    } else if (highlight >= len || !pickerItems[highlight]?.agent.status.available) {
-      const next = firstSelectableIndex(pickerItems);
-      if (next !== highlight) setHighlight(next);
-    }
-  }, [pickerItems, highlight]);
+    const id = pickerItems[highlight]?.agent.meta.id ?? null;
+    if (id !== highlightId) setHighlightId(id);
+  }, [pickerItems, highlight, highlightId]);
+
+  const focusBeforeSheetRef = useRef<Element | null>(null);
+  const openShortcuts = useCallback(() => {
+    focusBeforeSheetRef.current = document.activeElement;
+    setShowShortcuts(true);
+  }, []);
+  const closeShortcuts = useCallback(() => {
+    setShowShortcuts(false);
+    const el = focusBeforeSheetRef.current;
+    requestAnimationFrame(() => {
+      if (el instanceof HTMLElement && el !== document.body && el.isConnected) el.focus();
+      else filterInputRef.current?.focus();
+    });
+  }, []);
 
   const onKeyDown = useCallback(
     (e: KeyboardEvent) => {
+      if (isComposing(e)) return;
       if ((e.metaKey || e.ctrlKey) && e.key === ",") {
         e.preventDefault();
         openSettings();
@@ -750,15 +818,19 @@ export default function App() {
         return;
       }
       if (showShortcuts) {
-        if (e.key === "Escape") setShowShortcuts(false);
+        if (e.key === "Escape") closeShortcuts();
         return;
       }
       const target = e.target as HTMLElement | null;
       if (e.key === "?") {
-        const typing = target?.tagName === "INPUT" || target?.tagName === "TEXTAREA";
+        // The filter always holds focus on the list, so an empty one counts as
+        // "not typing" — no agent name starts with "?".
+        const typing =
+          (target?.tagName === "INPUT" && (target as HTMLInputElement).value !== "") ||
+          target?.tagName === "TEXTAREA";
         if (!typing) {
           e.preventDefault();
-          setShowShortcuts(true);
+          openShortcuts();
           return;
         }
       }
@@ -766,7 +838,7 @@ export default function App() {
         if (step === "home" && filterQuery) {
           e.preventDefault();
           setFilterQuery("");
-          setHighlight(0);
+          setHighlightId(null);
         } else if (step === "chat" && chatMenuOpen) {
           e.preventDefault();
           setChatMenuOpen(false);
@@ -789,10 +861,10 @@ export default function App() {
         if (list.length === 0) return;
         if (e.key === "ArrowDown") {
           e.preventDefault();
-          setHighlight((s) => moveHighlight(list, s, 1));
+          setHighlight(moveHighlight(list, highlight, 1));
         } else if (e.key === "ArrowUp") {
           e.preventDefault();
-          setHighlight((s) => moveHighlight(list, s, -1));
+          setHighlight(moveHighlight(list, highlight, -1));
         } else if (e.key === "Enter" && target?.tagName !== "BUTTON") {
           e.preventDefault();
           chooseAgent(list[highlight]);
@@ -805,6 +877,9 @@ export default function App() {
       chatMenuOpen,
       pickerItems,
       highlight,
+      setHighlight,
+      openShortcuts,
+      closeShortcuts,
       chooseAgent,
       goHome,
       hide,
@@ -834,49 +909,23 @@ export default function App() {
   }, [outcome, copyText_]);
 
   const copyReply = useCallback(() => {
-    if (outcome?.receipt?.stdout) copyText_(outcome.receipt.stdout);
+    copyText_(cleanReply(outcome?.receipt?.stdout ?? ""));
   }, [outcome, copyText_]);
 
   // -------------------------------------------------------------------------
   // Render
   // -------------------------------------------------------------------------
 
-  const activity: HandoffActivity | null = useMemo(() => {
-    const sending = chatPendingText !== null;
-    if (!sending && chatTurns.length === 0) return null;
-    const phase: HandoffPhase = !sending
-      ? "done"
-      : lastChunkAt === null
-        ? "sending"
-        : now - lastChunkAt > WRAPPING_IDLE_MS
-          ? "wrapping"
-          : "responding";
-    const output = sending
-      ? live
-      : [outcome?.receipt?.stdout ?? "", outcome?.receipt?.stderr ?? ""]
-          .filter(Boolean)
-          .join("\n");
-    return {
-      phase,
-      promptBytes,
-      firstResponseMs:
-        sendStartedAt !== null && firstChunkAt !== null
-          ? Math.max(0, firstChunkAt - sendStartedAt)
-          : null,
-      outputBytes: byteLength(output),
-      output,
-    };
-  }, [
-    chatPendingText,
-    chatTurns.length,
-    live,
-    outcome,
-    lastChunkAt,
-    now,
-    promptBytes,
-    sendStartedAt,
-    firstChunkAt,
-  ]);
+  const activity: HandoffActivity | null = pendingSend && {
+    phase: sendPhase(pendingSend, now),
+    promptBytes: pendingSend.promptBytes,
+    firstResponseMs: firstResponseMs(pendingSend),
+    outputBytes: byteLength(pendingSend.live),
+    output: pendingSend.live,
+  };
+  const elapsed = pendingSend
+    ? Math.max(0, Math.floor((now - pendingSend.startedAt) / 1000))
+    : 0;
 
   const chatLiveSession = chatAgent ? sessionsByAgent.get(chatAgent.id) ?? null : null;
   const chatAgentStatus = chatAgent
@@ -933,7 +982,7 @@ export default function App() {
           {showShortcuts && (
             <ShortcutSheet
               shortcut={payload?.shortcut ?? "CmdOrCtrl+Shift+A"}
-              onClose={() => setShowShortcuts(false)}
+              onClose={closeShortcuts}
             />
           )}
 
@@ -965,7 +1014,7 @@ export default function App() {
                   value={filterQuery}
                   onChange={(e) => {
                     setFilterQuery(e.target.value);
-                    setHighlight(0);
+                    setHighlightId(null);
                   }}
                 />
                 {filterQuery && (
@@ -975,7 +1024,7 @@ export default function App() {
                     aria-label="Clear filter"
                     onClick={() => {
                       setFilterQuery("");
-                      setHighlight(0);
+                      setHighlightId(null);
                       filterInputRef.current?.focus();
                     }}
                   >
@@ -1096,7 +1145,7 @@ export default function App() {
                 className="tool-btn"
                 title="Keyboard shortcuts (?)"
                 aria-label="Keyboard shortcuts"
-                onClick={() => setShowShortcuts(true)}
+                onClick={openShortcuts}
               >
                 <Icon name="keyboard" size={14} />
               </button>
@@ -1183,7 +1232,7 @@ export default function App() {
                     onChoose={chooseAgent}
                     onClearFilter={() => {
                       setFilterQuery("");
-                      setHighlight(0);
+                      setHighlightId(null);
                       filterInputRef.current?.focus();
                     }}
                     onOpenSettings={openSettings}
@@ -1195,10 +1244,10 @@ export default function App() {
             {step === "chat" && chatAgent && (
               <ChatView
                 agent={chatAgent}
-                sessionId={chatSessionId}
+                sessionId={chatThread?.sessionId ?? null}
                 session={chatLiveSession}
-                turns={chatTurns}
-                sendingText={chatPendingText}
+                turns={chatThread?.turns ?? []}
+                sendingText={pendingSend?.text ?? null}
                 elapsed={elapsed}
                 activity={activity}
                 draft={draft}
@@ -1237,7 +1286,9 @@ export default function App() {
                   history={history}
                   onOpen={openHistoryEntry}
                   onRetry={retryFromHistory}
-                  onCopyResult={(o) => copyText_(replySnippet(o))}
+                  onCopyResult={(o) =>
+                    copyText_(cleanReply(o.receipt?.stdout ?? "") || (o.error ?? ""))
+                  }
                   onResendWithAnother={resendWithAnotherFromHistory}
                   onClear={() => void clearAllHistory()}
                 />

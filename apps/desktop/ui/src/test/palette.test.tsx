@@ -1,7 +1,8 @@
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import App from "../App";
+import { WELCOME_STORAGE_KEY } from "../lib/types";
 import { makeAgents, makeFailedOutcome, makeOutcome, makePayload, makeSession } from "./fixtures";
 
 // ---------------------------------------------------------------------------
@@ -308,7 +309,7 @@ describe("palette — unfolded agent picker (groups, filter, status, logos)", ()
   });
 
   it("navigates the unfolded list with arrow keys right from the filter input; Enter chooses the highlighted agent", async () => {
-    const user = await renderApp(makePayload(), [], { send_handoff: makeOutcome() });
+    const user = await renderApp(makePayload({ default_agent_id: "codex" }), [], { send_handoff: makeOutcome() });
     // Alphabetical order: Codex first, Hermes second.
     expect(screen.getByRole("option", { name: /Codex/ })).toHaveAttribute("aria-selected", "true");
     await user.keyboard("{ArrowDown}{Enter}");
@@ -325,7 +326,7 @@ describe("palette — unfolded agent picker (groups, filter, status, logos)", ()
         status: { available: false, running: false, detail: "not found" },
       },
     ];
-    const user = await renderApp(makePayload({ agents }));
+    const user = await renderApp(makePayload({ default_agent_id: "codex", agents }));
     const filter = screen.getByTestId("agent-filter");
     expect(filter).toHaveAttribute("role", "combobox");
     expect(filter).toHaveAttribute("aria-controls", "agent-picker-list");
@@ -1079,5 +1080,243 @@ describe("palette — drag and drop capture (pre-fills the chat)", () => {
     await waitFor(() => expect(screen.getByTestId("drop-error")).toBeInTheDocument());
     expect(screen.getByText(/binary file/)).toBeInTheDocument();
     void user;
+  });
+});
+
+describe("palette — a conversation survives leaving it while the agent works", () => {
+  const codexReply = () =>
+    makeOutcome({
+      agent_id: "codex",
+      agent_name: "Codex",
+      receipt: { ok: true, detail: "ok", duration_ms: 900, stdout: "Codex answer.", stderr: "" },
+    });
+
+  /** Sends one message to Codex and leaves it unanswered. */
+  async function sendToCodex() {
+    localStorage.setItem(WELCOME_STORAGE_KEY, "1");
+    const pending = deferred<unknown>();
+    const user = await renderApp(makePayload(), [], { send_handoff: pending.promise });
+    await chooseAgent(user, /Codex/);
+    await user.type(screen.getByLabelText("Chat message"), "why did it fail?{Enter}");
+    await waitFor(() => expect(sentCalls()).toHaveLength(1));
+    const reply = async () => {
+      pending.resolve(codexReply());
+      await waitFor(() =>
+        expect(tauri.invoke.mock.calls.some((c) => c[0] === "notify_result")).toBe(true)
+      );
+    };
+    return { user, reply };
+  }
+
+  async function backToList(user: ReturnType<typeof userEvent.setup>) {
+    await user.keyboard("{Escape}");
+    await waitFor(() => expect(screen.getByTestId("agent-filter")).toBeInTheDocument());
+  }
+
+  afterEach(() => localStorage.clear());
+
+  it("stays on the agent list when the reply lands after Escape", async () => {
+    const { user, reply } = await sendToCodex();
+    await backToList(user);
+    await reply();
+    expect(screen.getByTestId("agent-filter")).toBeInTheDocument();
+    expect(screen.getByRole("listbox", { name: "Agents" })).toBeInTheDocument();
+  });
+
+  it("shows the reply when you return to that agent", async () => {
+    const { user, reply } = await sendToCodex();
+    await backToList(user);
+    await reply();
+    await chooseAgent(user, /Codex/);
+    expect(screen.getByTestId("chat-reply")).toHaveTextContent("Codex answer.");
+  });
+
+  it("still shows the message in flight when you return before the reply", async () => {
+    const { user } = await sendToCodex();
+    await backToList(user);
+    await chooseAgent(user, /Codex/);
+    expect(screen.getByTestId("chat-inflight")).toHaveTextContent("why did it fail?");
+  });
+
+  it("never puts one agent's reply in another agent's chat", async () => {
+    const { user, reply } = await sendToCodex();
+    await backToList(user);
+    await chooseAgent(user, /Hermes/);
+    await reply();
+    expect(screen.getByTestId("chat-agent-switcher")).toHaveTextContent("Hermes");
+    expect(screen.getByTestId("chat")).not.toHaveTextContent("Codex answer.");
+  });
+
+  it("routes live output to the agent that produced it", async () => {
+    const { user } = await sendToCodex();
+    tauri.listeners["handoff:started"]({
+      payload: { id: "handoff-c", agent_id: "codex", prompt_len: 10 },
+    });
+    await backToList(user);
+    await chooseAgent(user, /Hermes/);
+    await user.type(screen.getByLabelText("Chat message"), "hi{Enter}");
+    await waitFor(() => expect(sentCalls()).toHaveLength(2));
+    tauri.listeners["handoff:started"]({
+      payload: { id: "handoff-h", agent_id: "hermes", prompt_len: 10 },
+    });
+    tauri.listeners["handoff:output"]({
+      payload: { id: "handoff-c", stream: "stdout", chunk: "FROM CODEX" },
+    });
+    tauri.listeners["handoff:output"]({
+      payload: { id: "handoff-h", stream: "stdout", chunk: "FROM HERMES" },
+    });
+    await waitFor(() =>
+      expect(screen.getByTestId("chat-activity-output")).toHaveTextContent(/^FROM HERMES$/)
+    );
+    await backToList(user);
+    await chooseAgent(user, /Codex/);
+    expect(screen.getByTestId("chat-activity-output")).toHaveTextContent(/^FROM CODEX$/);
+  });
+
+  it("keeps the conversation when the hotkey is pressed while waiting", async () => {
+    const { reply } = await sendToCodex();
+    tauri.invoke.mockClear();
+    tauri.listeners["palette:open"]({});
+    await waitFor(() =>
+      expect(tauri.invoke.mock.calls.some((c) => c[0] === "palette_payload")).toBe(true)
+    );
+    await reply();
+    await waitFor(() =>
+      expect(screen.getByTestId("chat-reply")).toHaveTextContent("Codex answer.")
+    );
+  });
+
+  it("opens on a reply that landed while the palette was in the background", async () => {
+    const { reply } = await sendToCodex();
+    const focus = vi.spyOn(document, "hasFocus").mockReturnValue(false);
+    await reply();
+    await screen.findByTestId("chat-reply");
+    focus.mockRestore();
+    tauri.invoke.mockClear();
+    tauri.listeners["palette:open"]({});
+    await waitFor(() =>
+      expect(tauri.invoke.mock.calls.some((c) => c[0] === "recent_handoffs")).toBe(true)
+    );
+    await new Promise((r) => setTimeout(r, 30));
+    expect(screen.getByTestId("chat-reply")).toHaveTextContent("Codex answer.");
+  });
+
+  it("keeps a reply that lands while you are looking at history", async () => {
+    const { user, reply } = await sendToCodex();
+    await user.click(screen.getByRole("button", { name: "Recent handoffs" }));
+    await screen.findByTestId("history-list");
+    await reply();
+    await user.click(screen.getByRole("button", { name: "Back" }));
+    await waitFor(() => expect(screen.getByTestId("agent-filter")).toBeInTheDocument());
+    await chooseAgent(user, /Codex/);
+    expect(screen.getByTestId("chat-reply")).toHaveTextContent("Codex answer.");
+  });
+
+  it("returns to the whole conversation from one of its results", async () => {
+    const answer = makeOutcome({ session_id: "s-1" });
+    const user = await renderApp(makePayload(), [answer], { send_handoff: answer });
+    await chooseAgent(user, /Hermes/);
+    for (const n of [1, 2]) {
+      await user.type(screen.getByLabelText("Chat message"), "again{Enter}");
+      await waitFor(() => expect(screen.getAllByTestId("chat-reply")).toHaveLength(n));
+    }
+    await user.click(screen.getByRole("button", { name: "Recent handoffs" }));
+    await user.click(await screen.findByTestId("history-open-handoff-1"));
+    await user.click(await screen.findByRole("button", { name: /Keep chatting/ }));
+    expect(await screen.findAllByTestId("chat-reply")).toHaveLength(2);
+  });
+
+  it("times the wait from the send, not from opening the chat", async () => {
+    const pending = deferred<unknown>();
+    const user = await renderApp(makePayload(), [], { send_handoff: pending.promise });
+    await chooseAgent(user, /Codex/);
+    const realNow = Date.now;
+    await user.type(screen.getByLabelText("Chat message"), "hello");
+    // The chat has been open for a minute before the message goes out.
+    const spy = vi.spyOn(Date, "now").mockImplementation(() => realNow() + 60_000);
+    try {
+      await user.keyboard("{Enter}");
+      await screen.findByTestId("chat-inflight");
+      await new Promise((r) => setTimeout(r, 1200));
+      expect(screen.getByTestId("chat-inflight")).toHaveTextContent(/is working · 1s/);
+    } finally {
+      spy.mockRestore();
+    }
+  });
+});
+
+describe("palette — small interaction fixes", () => {
+  it("does not bring a dropped draft back once it has been sent", async () => {
+    const user = await renderApp(makePayload(), [], {
+      send_handoff: makeOutcome(),
+      read_dropped_files: [{ name: "a.log", path: "/a.log", kind: "text", text: "boom", size: 4 }],
+    });
+    tauri.listeners["tauri://drag-drop"]({ payload: { paths: ["/a.log"] } });
+    await screen.findByTestId("captured-line");
+    await chooseAgent(user, /Codex/);
+    await user.click(screen.getByRole("button", { name: "Send message" }));
+    await screen.findByTestId("chat-reply");
+    await user.keyboard("{Escape}");
+    await waitFor(() => expect(screen.getByTestId("agent-filter")).toBeInTheDocument());
+    expect(screen.queryByTestId("captured-line")).not.toBeInTheDocument();
+  });
+
+  it("keeps the same agent highlighted when a status refresh re-sorts the list", async () => {
+    const w = window as unknown as { __handoverStatusPollMs?: number };
+    w.__handoverStatusPollMs = 40;
+    try {
+      const handlers: Record<string, unknown> = {};
+      await renderApp(makePayload({ default_agent_id: "codex" }), [], handlers);
+      const filter = screen.getByTestId("agent-filter");
+      await waitFor(() =>
+        expect(filter).toHaveAttribute("aria-activedescendant", "agent-option-codex")
+      );
+      // Hermes starts running and jumps above Codex.
+      handlers.palette_payload = makePayload({
+        default_agent_id: "codex",
+        agents: makeAgents([{ status: { available: true, detail: "found", running: true } }]),
+      });
+      await screen.findByText("Running now");
+      expect(filter).toHaveAttribute("aria-activedescendant", "agent-option-codex");
+    } finally {
+      delete w.__handoverStatusPollMs;
+    }
+  });
+
+  it("lists the default agent first until you have used others", async () => {
+    await renderApp(makePayload({ default_agent_id: "hermes" }));
+    expect(screen.getAllByRole("option")[0]).toHaveTextContent("Hermes");
+  });
+
+  it("opens the cheat sheet with ? from the empty filter and returns focus on close", async () => {
+    const user = await renderApp();
+    const filter = screen.getByTestId("agent-filter");
+    await waitFor(() => expect(filter).toHaveFocus());
+    await user.keyboard("?");
+    expect(screen.getByTestId("shortcut-sheet")).toBeInTheDocument();
+    expect(filter).toHaveValue("");
+    await user.keyboard("{Escape}");
+    expect(screen.queryByTestId("shortcut-sheet")).not.toBeInTheDocument();
+    await waitFor(() => expect(filter).toHaveFocus());
+  });
+
+  it("does not send while an input method is still composing", async () => {
+    const user = await renderApp(makePayload(), [], { send_handoff: makeOutcome() });
+    await chooseAgent(user, /Codex/);
+    const composer = screen.getByLabelText("Chat message");
+    await user.type(composer, "にほん");
+    fireEvent.keyDown(composer, { key: "Enter", isComposing: true });
+    fireEvent.keyDown(composer, { key: "Enter", keyCode: 229 }); // WebKit's commit key
+    expect(composer).toHaveValue("にほん");
+    expect(sentCalls()).toHaveLength(0);
+  });
+
+  it("copies the whole cleaned reply from history, not just its first line", async () => {
+    const user = await renderApp(makePayload(), [makeOutcome()]);
+    await user.click(screen.getByRole("button", { name: "Recent handoffs" }));
+    await user.click(await screen.findByRole("button", { name: "Copy result of handoff-1" }));
+    expect(tauri.invoke).toHaveBeenCalledWith("copy_text", {
+      text: "Fixed the panic by adding a null check.\nDone.",
+    });
   });
 });
