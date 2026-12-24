@@ -44,7 +44,7 @@ pub fn agent_catalog() -> Vec<CatalogAgent> {
                 "/opt/homebrew/bin/hermes".into(),
                 "/usr/local/bin/hermes".into(),
             ],
-            timeout_secs: 300,
+            timeout_secs: 1800,
             // Hermes keeps its own config; presence implies setup.
             auth_marker: Some("~/.hermes/config.yaml".into()),
         },
@@ -64,7 +64,7 @@ pub fn agent_catalog() -> Vec<CatalogAgent> {
                 "/opt/homebrew/bin/codex".into(),
                 "/usr/local/bin/codex".into(),
             ],
-            timeout_secs: 300,
+            timeout_secs: 1800,
             auth_marker: Some("~/.codex/auth.json".into()),
         },
         CatalogAgent {
@@ -80,7 +80,7 @@ pub fn agent_catalog() -> Vec<CatalogAgent> {
                 "/opt/homebrew/bin/opencode".into(),
                 "/usr/local/bin/opencode".into(),
             ],
-            timeout_secs: 300,
+            timeout_secs: 1800,
             auth_marker: Some("~/.local/share/opencode/auth.json".into()),
         },
         CatalogAgent {
@@ -95,7 +95,7 @@ pub fn agent_catalog() -> Vec<CatalogAgent> {
                 "/opt/homebrew/bin/omp".into(),
                 "/usr/local/bin/omp".into(),
             ],
-            timeout_secs: 300,
+            timeout_secs: 1800,
             auth_marker: None,
         },
     ]
@@ -276,6 +276,13 @@ pub fn resolve_explicit(input: &str) -> Option<PathBuf> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn gallery_agents_get_thirty_minutes() {
+        for agent in agent_catalog() {
+            assert_eq!(agent.timeout_secs, 1800, "{}", agent.id);
+        }
+    }
 
     #[test]
     fn catalog_covers_known_agents() {

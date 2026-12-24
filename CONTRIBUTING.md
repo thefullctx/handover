@@ -158,17 +158,11 @@ curl -s -H "Authorization: Bearer $TOKEN" -X POST http://127.0.0.1:47444/quit
 
    `src/test/palette.test.tsx` stubs `lib/tauri` and records registered event listeners,
    so tests fire `palette:open`, `handoff:output`, `handoff:started`, `tauri://drag-drop`,
-   … exactly as the Rust side would. Cover the chat-first flows: the dropdown rows carry
-   one status dot each (green running / gray idle / amber provider-down, freshest session
-   wins, blocked · approve?), arrow-key navigation into the chat beneath the dropdown,
-   verbatim
-   `ask` sends with the explicit session id, clean composer (no clipboard capture),
-   Enter-sends / Shift+Enter-newline keys,
-   composer pre-fill from dropped context, in-thread failures, the thinking-only in-flight reply, plain (bubble-less) user messages,
-   Markdown replies (`markdown.test.tsx`), Copy / Retry under a reply,
-   blocked-session Approve/Deny (explicit press, verified vs fail-soft notes), history
-   (open / retry / another agent), first-run onboarding, drop capture, and the `?`
-   cheat sheet.
+   … exactly as the Rust side would. Cover what a person does:
+   sending from the list (keys, `@`, a changing list), agents that can't take a message,
+   dropped files, the chat (live reply, Stop, failures, drafts per agent), approvals (explicit
+   press only), history and first launch. The list's rules have plain unit tests in
+   `home.test.ts`; `contrast.test.ts` guards text contrast on the glass.
 
 6. **Desktop app (dev)** — UI on Vite; Rust via Tauri:
 
@@ -221,47 +215,36 @@ curl -s -H "Authorization: Bearer $TOKEN" -X POST http://127.0.0.1:47444/quit
    Developer ID + notarization removes that warning.
 
 8. **Manual verification checklist** (for anything touching platform layers):
-   - global hotkey opens the palette instantly
-   - the palette opens clean — the clipboard is never read, and the composer is empty
-     until you type or drop context
-   - status dots are honest: a green light means the agent's process is actually running
-     (or its session is actively writing), never just a leftover session file
-   - action + agent selection shows a spinner while the agent runs (UI stays responsive)
-   - the palette stays open during the handoff with a live elapsed timer and only the
-     thinking animation (no streamed text); on completion the finished turn stays in the thread (you can keep
-     chatting), and the full result panel (Copy answer / Copy prompt / Close) opens from
-     *Recent handoffs*
+   - the global hotkey opens the palette instantly, and pressed again hides it and returns the
+     keyboard to the app you were in
+   - the message box is focused and empty (the clipboard is never read); unsent text survives
+     hiding the palette
+   - `↑↓`, `⌘1`–`⌘9` and `@name` choose an agent; `Enter` sends to exactly the agent named in the
+     footer, also after the list changed or the pointer rested on another row
+   - a message for an agent that is waiting, working or unavailable is not sent: it moves to
+     that agent's reply box
+   - the chat shows elapsed time, the reply as it arrives and **Stop**; hiding the palette
+     lets the agent finish, and the reply is there on return
    - tray menu → *Recent Handoffs* lists the last 10 handoffs; clicking a row reopens that
      result in the palette (matches by stable handoff id, not position)
    - handoff completes with a notification; on macOS the banner belongs to Handover
      (native, via `tauri-plugin-notification`) and clicking it activates the app — not
      Script Editor. `osascript` is only a fallback when the user denies permission.
-   - first-run onboarding appears once and the hotkey press (or Start) dismisses it; it
-     includes a "pick your assistants" step (detected gallery agents, one-tap add, skipped
-     when there is nothing to pick); `?` opens the cheat sheet without hijacking typing in
-     the search box (it works while the filter is empty)
-   - the palette opens on a dropdown + chat merged surface: rows are logo + name + one
-     status dot (green running / gray idle / amber provider-down with reason; blocked rows
-     keep `blocked · approve?`); arrow keys + Enter open a chat directly beneath the
-     dropdown; unavailable agents are non-activatable "Not found" rows
-   - the chat composer opens clean (no clipboard capture) and pre-fills only from dropped
-     context; nothing sends without an explicit Enter (Shift+Enter is a newline); the
-     message goes verbatim into the resumed session
-   - dragging text or a file onto the palette captures it (drop overlay while dragging);
+   - the first launch appears once, lists the agents found, and the hotkey or Start dismisses it;
+     `?` in an empty message box opens the shortcuts in Settings without hijacking typing
+   - dragging text or a file onto the palette adds it to the message (drop overlay while dragging);
      unreadable drops explain why in plain language
-   - while sending, the status sentence evolves (sending context → responding → wrapping
-     up) and the in-flight turn's activity section shows the phase timeline + prompt /
-     first-response / output stats; after it completes, every turn keeps its own panel
-     with its own numbers (two exchanges in one thread must not share figures)
+   - each turn's **Activity** has its own phase timeline and prompt / first-response / output
+     numbers (two exchanges in one thread must not share figures)
    - Settings: opens on demand (not pre-created at launch); traffic-light chrome on
-     macOS; appearance and window-opacity re-theme live on palette + Settings; the
+     macOS, never behind the palette; appearance and window-opacity re-theme live on palette + Settings; the
      configurable shortcut re-registers without a relaunch; launch-at-startup and
      notifications toggles stick
    - Agents tab: one unified adaptive card per agent — quiet status line
      (`Installed · signed in` / `Not detected` / `In palette · default`), green
      Add for not-added entries, in-palette toggle for added ones; Make default,
      Detect session, View command and Remove live in the card's ⋯ menu (OFF on
-     the toggle hides the agent from the dropdown while keeping its config)
+     the toggle hides the agent from the list while keeping its config)
    - unavailable agent shows a clear "not available" state (no crash, no stack trace)
    - excluded files (e.g. a `.env`) and symlinks to secrets are refused
    - CLI: `status`, `agents` (rows for bundled agents end with the `adapter:`

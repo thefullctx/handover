@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useRef, type RefObject } from "react";
 import { setPaletteHeight } from "./tauri";
 
 export const PANEL_CARD_HEIGHT = 500;
-const MIN_HOME_HEIGHT = 240;
+const MIN_HOME_HEIGHT = 180;
 const MAX_HOME_HEIGHT = 500;
 const DURATION_MS = 200;
 const EASING = "cubic-bezier(0.22, 1, 0.36, 1)";
@@ -10,11 +10,9 @@ const EASING = "cubic-bezier(0.22, 1, 0.36, 1)";
 /**
  * Keeps the native palette window sized to its content.
  *
- * - `"home"` (the always-unfolded agent list): tracks the natural card height
- *   via ResizeObserver (clamped between 240–500px so long lists scroll cleanly)
- *   and saves it as the default open height.
- * - `"panel"` (chat, history, result, welcome, shortcuts, error): settles at a
- *   consistent 500px panel height so conversations have comfortable breathing room.
+ * - `"home"` (the message box and agent list): as tall as its content, up to
+ *   500px, after which the list scrolls.
+ * - `"panel"` (everything else): a fixed 500px.
  */
 export function usePaletteSize(
   paletteRef: RefObject<HTMLElement>,
@@ -69,7 +67,7 @@ export function usePaletteSize(
       if (Math.abs(from - target) < 2) {
         settle();
         lastCardH.current = target;
-        void setPaletteHeight(Math.round(target + pads), true).catch(() => {});
+        void setPaletteHeight(Math.round(target + pads)).catch(() => {});
         return;
       }
       card.style.height = `${from}px`;
@@ -77,7 +75,7 @@ export function usePaletteSize(
       animate(from, target, () => {
         settle();
         lastCardH.current = target;
-        void setPaletteHeight(Math.round(target + pads), true).catch(() => {});
+        void setPaletteHeight(Math.round(target + pads)).catch(() => {});
       });
     } else {
       const target = PANEL_CARD_HEIGHT;
@@ -85,12 +83,12 @@ export function usePaletteSize(
       if (Math.abs(from - target) < 2) {
         settle();
         lastCardH.current = target;
-        void setPaletteHeight(Math.round(target + pads), false).catch(() => {});
+        void setPaletteHeight(Math.round(target + pads)).catch(() => {});
         return;
       }
       card.style.height = `${from}px`;
       card.style.flex = "0 0 auto";
-      void setPaletteHeight(Math.round(target + pads), false)
+      void setPaletteHeight(Math.round(target + pads))
         .catch(() => {})
         .then(() => {
           if (gen !== generation.current) return;
@@ -114,7 +112,7 @@ export function usePaletteSize(
       if (homeCardH.current !== null && Math.abs(h - homeCardH.current) < 1) return;
       homeCardH.current = h;
       lastCardH.current = h;
-      void setPaletteHeight(Math.round(h + paddingOf(palette)), true).catch(() => {});
+      void setPaletteHeight(Math.round(h + paddingOf(palette))).catch(() => {});
     });
     ro.observe(card);
     return () => ro.disconnect();

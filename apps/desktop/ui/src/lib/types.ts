@@ -142,6 +142,12 @@ export interface DroppedFile {
   note: string | null;
 }
 
+/** A message being written, with the files dropped onto it. */
+export interface Draft {
+  text: string;
+  files: DroppedFile[];
+}
+
 export interface SendReceipt {
   ok: boolean;
   detail: string;
@@ -156,6 +162,8 @@ export interface SendOutcome {
   /** Stable, session-unique id (e.g. `handoff-3`). */
   id: string;
   ok: boolean;
+  /** The user stopped it: `ok` is false, but it is not a failure. */
+  stopped?: boolean;
   agent_id: string;
   agent_name: string;
   action_id: string;
@@ -207,11 +215,15 @@ export interface PendingSend {
   promptBytes: number | null;
   firstChunkAt: number | null;
   lastChunkAt: number | null;
-  /** Raw output streamed so far. */
+  /** Raw output streamed so far, the agent's logs included. */
   live: string;
+  /** The reply streamed so far. */
+  reply: string;
+  /** The user pressed Stop and the agent hasn't ended yet. */
+  stopping: boolean;
 }
 
-/** One agent's conversation. Outlives the chat view while a reply is due. */
+/** One agent's conversation, kept until Handover quits. */
 export interface ChatThread {
   /** Identifies this conversation, so a late reply can't join a newer one. */
   key: number;
@@ -223,6 +235,8 @@ export interface ChatThread {
   pending: PendingSend | null;
   /** A reply landed while the user wasn't looking at this conversation. */
   unread: boolean;
+  /** Text and files waiting in this agent's reply box. */
+  draft: Draft;
 }
 
 export interface HandoffActivity {

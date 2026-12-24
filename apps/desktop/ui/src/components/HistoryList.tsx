@@ -1,144 +1,107 @@
-import { Icon } from "../Icons";
-import { fmtDuration, groupHistoryByDay, kindIcon, replySnippet, truncate } from "../lib/format";
-import type { Capture, SendOutcome } from "../lib/types";
+import { useEffect, useRef, useState, type KeyboardEvent } from "react";
+import { AgentLogo, Icon } from "../Icons";
+import { captureSnippet, failureMessage, replySnippet, sessionTimeLabel } from "../lib/format";
+import { isComposing } from "../lib/keys";
+import { pointerMoved } from "../lib/pointer";
+import type { SendOutcome } from "../lib/types";
 
 interface Props {
   history: SendOutcome[];
   onOpen: (o: SendOutcome) => void;
-  onRetry: (o: SendOutcome) => void;
-  onCopyResult: (o: SendOutcome) => void;
-  onResendWithAnother: (o: SendOutcome) => void;
-  onClear: () => void;
+  onBack: () => void;
 }
 
-/**
- * History as product memory, not a technical log. Entries group by day
- * (Today / Yesterday when persistence exists; session entries are Today),
- * each row shows action · agent · source · duration · success and a concise
- * outcome snippet, with quiet per-row actions.
- */
-export default function HistoryList({
-  history,
-  onOpen,
-  onRetry,
-  onCopyResult,
-  onResendWithAnother,
-  onClear,
-}: Props) {
-  const groups = groupHistoryByDay(history);
+const asked = (o: SendOutcome) => captureSnippet(o.capture ?? null) || o.prompt;
+
+function answer(o: SendOutcome): string {
+  if (o.stopped) return `Stopped. ${replySnippet(o)}`;
+  if (!o.ok) return `Failed. ${failureMessage(o)}`;
+  return replySnippet(o);
+}
+
+/** The last handoffs of this run, searchable. */
+export default function HistoryList({ history, onOpen, onBack }: Props) {
+  const [query, setQuery] = useState("");
+  const [selected, setSelected] = useState(0);
+  const inputRef = useRef<HTMLInputElement>(null);
+  useEffect(() => inputRef.current?.focus(), []);
+
+  const q = query.trim().toLowerCase();
+  const found = history.filter((o) =>
+    `${o.agent_name}\n${asked(o)}\n${answer(o)}\n${o.receipt?.stdout ?? ""}`.toLowerCase().includes(q)
+  );
+  const at = Math.min(selected, found.length - 1);
+
+  const onKeyDown = (e: KeyboardEvent) => {
+    if (isComposing(e.nativeEvent) || found.length === 0) return;
+    if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+      e.preventDefault();
+      setSelected((at + (e.key === "ArrowDown" ? 1 : -1) + found.length) % found.length);
+    } else if (e.key === "Enter") {
+      e.preventDefault();
+      onOpen(found[at]);
+    }
+  };
 
   return (
-    <div className="history-list" data-testid="history-list">
-      {groups.length === 0 && (
-        <div className="history-empty">
-          <p>No handoffs yet this session.</p>
-          <p style={{ fontSize: 11.5, marginTop: 6, color: "var(--text-tertiary)" }}>
-            History is kept in memory while Handover runs — persistence with
-            retention is planned.
+    <>
+      <header className="view-head" data-tauri-drag-region>
+        <button type="button" className="icon-btn" aria-label="Back" onClick={onBack}>
+          <Icon name="back" size={18} />
+        </button>
+        <input
+          ref={inputRef}
+          className="history-search"
+          aria-label="Search history"
+          placeholder="Search history"
+          spellCheck={false}
+          autoComplete="off"
+          value={query}
+          onChange={(e) => {
+            setQuery(e.target.value);
+            setSelected(0);
+          }}
+          onKeyDown={onKeyDown}
+        />
+      </header>
+      <div className="view-body" data-testid="history-list">
+        {found.length === 0 ? (
+          <p className="empty">
+            {history.length > 0
+              ? `Nothing matches “${query.trim()}”.`
+              : "Nothing handed over yet. Handover keeps your last 10 messages here until you quit it."}
           </p>
-        </div>
-      )}          {groups.map((group) => (
-        <div key={group.label} className="history-group">
-          <div className="history-group-label">{group.label}</div>
-          {group.entries.map((o) => (
-            <HistoryRow
-              key={o.id}
-              outcome={o}
-              onOpen={onOpen}
-              onRetry={onRetry}
-              onCopyResult={onCopyResult}
-              onResendWithAnother={onResendWithAnother}
-            />
-          ))}
-        </div>
-      ))}
-      {history.length > 0 && (
-        <div className="settings-actions" style={{ justifyContent: "flex-start" }}>
-          <button type="button" className="btn ghost" onClick={onClear}>
-            <Icon name="trash" size={12} />
-            Clear history
-          </button>
-        </div>
-      )}
-    </div>
+        ) : (
+          <div className="rows" role="listbox" aria-label="History">
+            {found.map((o, i) => (
+              <button
+                key={o.id}
+                type="button"
+                role="option"
+                tabIndex={-1}
+                aria-selected={i === at}
+                className={`row${i === at ? " selected" : ""}`}
+                data-testid={`history-${o.id}`}
+                onMouseMove={(e) => pointerMoved(e) && setSelected(i)}
+                onClick={() => onOpen(o)}
+              >
+                <span className="row-logo">
+                  <AgentLogo id={o.agent_id} size={34} />
+                </span>
+                <span className="row-main">
+                  <span className="row-title">{asked(o).split("\n")[0]}</span>
+                  <span className="row-line">
+                    {o.agent_name}: {answer(o)}
+                  </span>
+                </span>
+                <span className="row-status">
+                  {o.created_at ? sessionTimeLabel(o.created_at) : ""}
+                </span>
+              </button>
+            ))}
+          </div>
+        )}
+      </div>
+    </>
   );
-}
-
-function HistoryRow({
-  outcome: o,
-  onOpen,
-  onRetry,
-  onCopyResult,
-  onResendWithAnother,
-}: {
-  outcome: SendOutcome;
-  onOpen: (o: SendOutcome) => void;
-  onRetry: (o: SendOutcome) => void;
-  onCopyResult: (o: SendOutcome) => void;
-  onResendWithAnother: (o: SendOutcome) => void;
-}) {
-  const sourceKind = sourceKindOf(o.capture);
-  return (
-    <div
-      className="history-row"
-      onClick={() => onOpen(o)}
-      data-testid={`history-${o.id}`}
-    >
-      <button
-        type="button"
-        className={`history-status ${o.ok ? "ok" : "fail"}`}
-        title="Open result"
-        aria-label={`Open result of ${o.id}`}
-        onClick={() => onOpen(o)}
-        data-testid={`history-open-${o.id}`}
-      >
-        <Icon name={o.ok ? "check" : "close"} size={12} />
-      </button>
-      <span className="history-main">
-        <span className="history-line">
-          {o.action_id} · {o.agent_name}
-        </span>
-        <span className="history-snippet">{truncate(replySnippet(o), 90) || "—"}</span>
-      </span>
-      {sourceKind && (
-        <span className="row-icon" style={{ width: 20, height: 20 }}>
-          <Icon name={kindIcon(sourceKind)} size={11} />
-        </span>
-      )}
-      <span className="history-dur">{o.receipt ? fmtDuration(o.receipt.duration_ms) : ""}</span>
-      <span className="history-actions" onClick={(e) => e.stopPropagation()}>
-        <button
-          type="button"
-          className="icon-btn"
-          title="Retry (same agent)"
-          aria-label={`Retry ${o.id}`}
-          onClick={() => onRetry(o)}
-        >
-          <Icon name="refresh" size={12} />
-        </button>
-        <button
-          type="button"
-          className="icon-btn"
-          title="Copy result"
-          aria-label={`Copy result of ${o.id}`}
-          onClick={() => onCopyResult(o)}
-        >
-          <Icon name="doc" size={12} />
-        </button>
-        <button
-          type="button"
-          className="icon-btn"
-          title="Send to a different agent"
-          aria-label={`Send ${o.id} to another agent`}
-          onClick={() => onResendWithAnother(o)}
-        >
-          <Icon name="swap" size={12} />
-        </button>
-      </span>
-    </div>
-  );
-}
-
-function sourceKindOf(capture?: Capture | null) {
-  return capture?.content.type ?? null;
 }

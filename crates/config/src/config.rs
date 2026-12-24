@@ -509,7 +509,7 @@ pub fn builtin_session_agents() -> Vec<AgentConfig> {
             ),
             working_dir: None,
             env: HashMap::new(),
-            timeout_secs: Some(300),
+            timeout_secs: Some(1800),
             enabled: true,
             demo: false,
             default_action: None,
@@ -530,7 +530,7 @@ pub fn builtin_session_agents() -> Vec<AgentConfig> {
             ),
             working_dir: None,
             env: HashMap::new(),
-            timeout_secs: Some(300),
+            timeout_secs: Some(1800),
             enabled: true,
             demo: false,
             default_action: None,
@@ -553,7 +553,7 @@ pub fn builtin_session_agents() -> Vec<AgentConfig> {
             ),
             working_dir: None,
             env: HashMap::new(),
-            timeout_secs: Some(300),
+            timeout_secs: Some(1800),
             enabled: true,
             demo: false,
             default_action: None,
@@ -574,7 +574,7 @@ pub fn builtin_session_agents() -> Vec<AgentConfig> {
             ),
             working_dir: None,
             env: HashMap::new(),
-            timeout_secs: Some(300),
+            timeout_secs: Some(1800),
             enabled: true,
             demo: false,
             default_action: None,
@@ -597,7 +597,7 @@ pub fn builtin_session_agents() -> Vec<AgentConfig> {
             ),
             working_dir: None,
             env: HashMap::new(),
-            timeout_secs: Some(300),
+            timeout_secs: Some(1800),
             enabled: true,
             demo: false,
             default_action: None,
@@ -894,6 +894,13 @@ enabled = true
             Some("permission_request")
         );
         assert_eq!(back.approval_channel, Some(ApprovalChannel::Tmux));
+    }
+
+    #[test]
+    fn built_in_agents_get_thirty_minutes() {
+        for agent in builtin_session_agents() {
+            assert_eq!(agent.timeout_secs, Some(1800), "{}", agent.id);
+        }
     }
 
     #[test]

@@ -22,15 +22,6 @@ const isMac =
   (/mac/i.test(navigator.platform ?? "") || /macintosh/i.test(navigator.userAgent ?? ""));
 document.documentElement.classList.toggle("is-mac", isMac);
 
-// Mirror native AppKit window active/inactive state so unfocused windows subtly
-// soften their glass selection and chrome.
-window.addEventListener("blur", () => {
-  document.documentElement.classList.add("window-inactive");
-});
-window.addEventListener("focus", () => {
-  document.documentElement.classList.remove("window-inactive");
-});
-
 // ---------------------------------------------------------------------------
 // Appearance (System / Light / Dark)
 // The persisted preference lives in config.toml (`general.appearance`). We

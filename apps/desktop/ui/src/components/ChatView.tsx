@@ -1,34 +1,43 @@
-import { useEffect, useRef, useState } from "react";
-import { isComposing } from "../lib/keys";
-import { copyText } from "../lib/tauri";
+import { useEffect, useRef, useState, type RefObject } from "react";
+import { AgentLogo, HandoverMark, Icon } from "../Icons";
+import {
+  byteLength,
+  captureSnippet,
+  cleanReply,
+  failureMessage,
+  fmtBytes,
+  fmtDuration,
+  fmtMs,
+  PHASE_STEPS,
+  phaseIndex,
+  sessionTimeLabel,
+  truncate,
+} from "../lib/format";
+import type { AgentRow } from "../lib/home";
 import { Markdown } from "../lib/markdown";
-import { Icon } from "../Icons";
-import { byteLength, captureSnippet, cleanReply, failureMessage, fmtBytes, fmtDuration, fmtMs, PHASE_STEPS, phaseIndex, sessionTimeLabel, truncate } from "../lib/format";
-import type { AgentMeta, ApprovalResult, ChatTurn, HandoffActivity, LiveSession } from "../lib/types";
+import { copyText } from "../lib/tauri";
+import type { ApprovalResult, ChatThread, ChatTurn, Draft, HandoffActivity } from "../lib/types";
 import ApprovalCard from "./ApprovalCard";
+import Composer from "./Composer";
 
 interface Props {
-  /** The agent being chatted with. */
-  agent: AgentMeta;
-  /** The live session being resumed. */
-  sessionId: string | null;
-  /** The agent's freshest live session (drives the blocked approval card). */
-  session?: LiveSession | null;
-  /** The conversation so far, oldest first. */
-  turns: ChatTurn[];
-  /** Text of the message currently in flight. `null` = nothing sending. */
-  sendingText: string | null;
+  thread: ChatThread;
+  /** The agent's row in the list, for its status and session. */
+  row: AgentRow | undefined;
+  /** Seconds since the message in flight was sent. */
   elapsed: number;
-  /** Real measurements for the collapsible "Activity" section. */
-  activity?: HandoffActivity | null;
-  /** Composer prefill (dropped context). Re-applied whenever `draftSignal` changes. */
-  draft?: string;
-  draftSignal?: number;
-  /** Approve/deny when the resumed session is parked at an approval prompt. */
-  onApprove?: (approve: boolean) => void;
-  approving?: boolean;
-  approvalNote?: ApprovalResult | null;
-  onSend: (text: string) => void;
+  /** Measurements of the message in flight. */
+  activity: HandoffActivity | null;
+  /** The reply so far, while the agent is still writing it. */
+  liveReply: string;
+  inputRef: RefObject<HTMLTextAreaElement>;
+  approving: boolean;
+  approvalNote: ApprovalResult | null;
+  onApprove: (approve: boolean) => void;
+  onDraft: (d: Draft) => void;
+  onAskAgain: (text: string) => void;
+  onStop: () => void;
+  onBack: () => void;
 }
 
 function turnActivity(turn: ChatTurn): HandoffActivity | null {
@@ -51,11 +60,8 @@ function turnActivity(turn: ChatTurn): HandoffActivity | null {
 
 function ActivitySection({ activity, testId }: { activity: HandoffActivity; testId: string }) {
   return (
-    <details className="chat-activity" data-testid={testId}>
-      <summary>
-        <Icon name="activity" size={12} />
-        Activity
-      </summary>
+    <details className="details" data-testid={testId}>
+      <summary>Activity</summary>
       <div className="activity-body">
         <ol className="activity-phases" data-testid={`${testId}-phases`}>
           {PHASE_STEPS.map((step, idx) => {
@@ -100,235 +106,204 @@ function ActivitySection({ activity, testId }: { activity: HandoffActivity; test
   );
 }
 
-/**
- * The palette's live chat: a threaded conversation resuming the same session.
- */
+const clock = (s: number) => fmtDuration(s * 1000);
+
+function statusLine(thread: ChatThread, row: AgentRow | undefined, elapsed: number): string {
+  if (thread.pending?.stopping) return "Stopping";
+  if (thread.pending) return `Working, ${clock(elapsed)}`;
+  switch (row?.status) {
+    case "needs":
+      return "Waiting for your answer";
+    case "working":
+    case "unavailable":
+    case "missing":
+      return row.line;
+    default:
+      return "Ready";
+  }
+}
+
+/** A conversation with one agent, in the session it already has open. */
 export default function ChatView({
-  agent,
-  session,
-  turns,
-  sendingText,
+  thread,
+  row,
   elapsed,
-  activity = null,
-  draft,
-  draftSignal = 0,
-  onApprove,
-  approving = false,
+  activity,
+  liveReply,
+  inputRef,
+  approving,
   approvalNote,
-  onSend,
+  onApprove,
+  onDraft,
+  onAskAgain,
+  onStop,
+  onBack,
 }: Props) {
-  const [text, setText] = useState("");
-  const editorRef = useRef<HTMLTextAreaElement>(null);
+  const { agent, turns, pending } = thread;
   const scrollRef = useRef<HTMLDivElement>(null);
-  const [copiedTurn, setCopiedTurn] = useState<number | null>(null);
-  const sending = sendingText !== null;
-  const blocked = !!session?.blocked;
-
-  useEffect(() => {
-    editorRef.current?.focus();
-  }, []);
-
-  useEffect(() => {
-    if (draft !== undefined) setText(draft);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [draftSignal]);
-
-  useEffect(() => {
-    const el = editorRef.current;
-    if (!el) return;
-    el.style.height = "auto";
-    el.style.height = `${el.scrollHeight}px`;
-  }, [text]);
+  const [copied, setCopied] = useState<number | null>(null);
+  const blocked = row?.status === "needs";
 
   useEffect(() => {
     const el = scrollRef.current;
-    if (!el) return;
-    const reduce = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
-    if (typeof el.scrollTo === "function") {
-      el.scrollTo({ top: el.scrollHeight, behavior: reduce ? "auto" : "smooth" });
-    } else {
-      el.scrollTop = el.scrollHeight;
-    }
-  }, [turns.length, sending]);
+    if (el) el.scrollTop = el.scrollHeight;
+  }, [thread.key, turns.length, pending?.startedAt, blocked]);
+
+  // Follow a reply as it grows, unless the user scrolled up to read.
+  const followRef = useRef(true);
+  useEffect(() => {
+    const el = scrollRef.current;
+    if (el && liveReply && followRef.current) el.scrollTop = el.scrollHeight;
+  }, [liveReply]);
 
   const copyReply = (i: number, reply: string) => {
-    if (!reply) return;
     void copyText(reply);
-    setCopiedTurn(i);
-    setTimeout(() => setCopiedTurn((c) => (c === i ? null : c)), 1400);
-  };
-
-  const send = () => {
-    const t = text.trim();
-    if (!t || sending) return;
-    setText("");
-    onSend(t);
+    setCopied(i);
+    setTimeout(() => setCopied((c) => (c === i ? null : c)), 1400);
   };
 
   return (
     <div className="chat" data-testid="chat">
-      <div className="chat-thread" ref={scrollRef} data-testid="chat-thread">
-        {blocked && (
-          <div className="chat-approval" data-testid="chat-approval">
-            <ApprovalCard
-              agentName={agent.name}
-              question={session?.blocked_detail}
-              approving={approving}
-              onApprove={onApprove}
-              note={approvalNote}
-            />
-          </div>
+      <header className="view-head" data-tauri-drag-region>
+        <button type="button" className="icon-btn" aria-label="All agents" onClick={onBack}>
+          <Icon name="back" size={18} />
+        </button>
+        <span className="row-logo small">
+          <AgentLogo id={agent.id} size={30} />
+        </span>
+        <span className="row-main" data-testid="chat-agent" data-tauri-drag-region>
+          <span className="row-title">{agent.name}</span>
+          <span className="row-line">{statusLine(thread, row, elapsed)}</span>
+        </span>
+        {pending && (
+          <button
+            type="button"
+            className="btn"
+            aria-label={`Stop ${agent.name}`}
+            disabled={pending.stopping}
+            onClick={onStop}
+          >
+            <Icon name="stop" size={14} />
+            Stop
+          </button>
         )}
+      </header>
 
-        {turns.length === 0 && !sending && (
-          <p className="chat-empty">
-            {draft
-              ? "Your captured context is in the box below — edit or send it."
-              : `Say hello to ${agent.name} — or send a question.`}
-          </p>
-        )}
+      <div
+        className="view-body thread"
+        ref={scrollRef}
+        data-testid="chat-thread"
+        onScroll={(e) => {
+          const el = e.currentTarget;
+          followRef.current = el.scrollHeight - el.scrollTop - el.clientHeight < 40;
+        }}
+      >
+        {turns.length === 0 && !pending && !blocked && row && <p className="empty">{row.line}</p>}
+
         {turns.map((turn, i) => {
-          const mine = turn.outcome.capture?.content.text ?? captureSnippet(turn.outcome.capture ?? null);
-          const reply = cleanReply(turn.outcome.receipt?.stdout ?? "");
-          const ok = turn.outcome.ok;
+          const { outcome } = turn;
+          const mine = captureSnippet(outcome.capture ?? null);
+          const reply = cleanReply(outcome.receipt?.stdout ?? "");
+          const ok = outcome.ok || !!outcome.stopped;
+          const output = outcome.receipt?.stderr?.trim() || outcome.receipt?.stdout?.trim();
           const turnAct = turnActivity(turn);
-          const latest = i === turns.length - 1 && !sending;
           return (
-            <div className={`chat-turn${latest ? " latest" : ""}`} key={i}>
-              <div className="chat-row user">
-                <div className="chat-message chat-bubble">
-                  <span className="chat-text">{truncate(mine, 8000) || "—"}</span>
-                </div>
-              </div>
-              <div className={`chat-reply${ok ? "" : " fail"}`}>
-                {ok ? (
-                  reply ? (
-                    <div className="chat-md" data-testid="chat-reply">
-                      <Markdown text={truncate(reply, 8000)} />
-                    </div>
-                  ) : (
-                    <p className="chat-text muted">
-                      The agent finished without returning text output.
-                    </p>
-                  )
+            <div className="turn" key={i}>
+              <div className="mine chat-message chat-bubble">{truncate(mine, 8000) || "—"}</div>
+              {ok ? (
+                reply ? (
+                  <div className="chat-md" data-testid="chat-reply">
+                    <Markdown text={truncate(reply, 8000)} />
+                  </div>
                 ) : (
-                  <>
-                    <p className="chat-text error">{failureMessage(turn.outcome)}</p>
-                    {(turn.outcome.receipt?.stderr?.trim() ||
-                      turn.outcome.receipt?.stdout?.trim()) && (
-                      <details className="chat-details">
-                        <summary>Agent output</summary>
-                        <pre className="err">
-                          {truncate(
-                            turn.outcome.receipt?.stderr?.trim() ||
-                              turn.outcome.receipt?.stdout?.trim() ||
-                              "",
-                            4000
-                          )}
-                        </pre>
-                      </details>
-                    )}
-                  </>
-                )}
-                <div className="reply-meta" data-testid={`reply-meta-${i}`}>
-                  <span className="reply-info">
-                    {agent.name}
-                    <span className="dot-sep">·</span>
-                    {turn.outcome.created_at
-                      ? sessionTimeLabel(turn.outcome.created_at)
-                      : "just now"}
-                    {turn.outcome.receipt?.duration_ms != null && (
-                      <>
-                        <span className="dot-sep">·</span>
-                        <span title="Time to reply">
-                          {fmtDuration(turn.outcome.receipt.duration_ms)}
-                        </span>
-                      </>
-                    )}
-                  </span>
-                  {ok && reply && (
-                    <button
-                      type="button"
-                      className="reply-btn"
-                      onClick={() => copyReply(i, reply)}
-                    >
-                      <Icon name={copiedTurn === i ? "check" : "copy"} size={12} />
-                      {copiedTurn === i ? "Copied" : "Copy"}
-                    </button>
+                  !outcome.stopped && (
+                    <p className="quiet">The agent finished without returning text.</p>
+                  )
+                )
+              ) : (
+                <>
+                  <p className="error-text">{failureMessage(outcome)}</p>
+                  {output && (
+                    <details className="details">
+                      <summary>Agent output</summary>
+                      <pre>{truncate(output, 4000)}</pre>
+                    </details>
                   )}
-                  <button
-                    type="button"
-                    className="reply-btn"
-                    disabled={sending || !mine}
-                    onClick={() => onSend(mine)}
-                    title="Send the same message again"
-                  >
-                    <Icon name="refresh" size={12} />
-                    Retry
+                </>
+              )}
+              {outcome.stopped && (
+                <p className="quiet" data-testid="chat-stopped">
+                  Stopped
+                </p>
+              )}
+              <div className="reply-meta" data-testid={`reply-meta-${i}`}>
+                {ok && reply && (
+                  <button type="button" className="link-btn" onClick={() => copyReply(i, reply)}>
+                    {copied === i ? "Copied" : "Copy"}
                   </button>
-                  {turnAct && (
-                    <ActivitySection activity={turnAct} testId={`chat-activity-${i}`} />
-                  )}
-                </div>
+                )}
+                <button
+                  type="button"
+                  className="link-btn"
+                  disabled={!!pending || !mine}
+                  onClick={() => onAskAgain(mine)}
+                >
+                  Ask again
+                </button>
+                <span>{outcome.created_at ? sessionTimeLabel(outcome.created_at) : "Just now"}</span>
+                {outcome.receipt && (
+                  <span>
+                    took <span>{fmtDuration(outcome.receipt.duration_ms)}</span>
+                  </span>
+                )}
+                {turnAct && <ActivitySection activity={turnAct} testId={`chat-activity-${i}`} />}
               </div>
             </div>
           );
         })}
 
-        {sending && (
-          <div className="chat-turn" data-testid="chat-inflight">
-            <div className="chat-row user">
-              <div className="chat-message chat-bubble">
-                <span className="chat-text">{truncate(sendingText ?? "", 8000)}</span>
+        {pending && (
+          <div className="turn" data-testid="chat-inflight">
+            <div className="mine">{truncate(pending.text, 8000)}</div>
+            {liveReply && (
+              <div className="chat-md" data-testid="chat-live">
+                <Markdown text={liveReply} />
               </div>
-            </div>
-            <div className="chat-reply working">
-              <span className="chat-thinking" data-testid="chat-thinking">
-                <span className="thinking-dots" aria-hidden="true">
-                  <span />
-                  <span />
-                  <span />
-                </span>
-                Thinking…
+            )}
+            <div className="reply-meta">
+              <span className="phase" data-testid={liveReply ? undefined : "chat-thinking"}>
+                <HandoverMark size={15} passing />
+                {liveReply ? "Writing" : "Waiting for the first words"}
               </span>
-              <div className="reply-meta">
-                <span className="reply-info">
-                  <span className="status-dot ok" />
-                  {agent.name} is working{elapsed > 0 ? ` · ${elapsed}s` : ""}
-                </span>
-                {activity && <ActivitySection activity={activity} testId="chat-activity" />}
-              </div>
+              {activity && <ActivitySection activity={activity} testId="chat-activity" />}
             </div>
           </div>
         )}
+
+        {blocked && (
+          <ApprovalCard
+            agentName={agent.name}
+            question={row.session?.blocked_detail}
+            approving={approving}
+            onApprove={onApprove}
+            note={approvalNote}
+          />
+        )}
+        {!blocked && approvalNote && (
+          <p className="quiet" role="status" data-testid="approval-note">
+            {approvalNote.message}
+          </p>
+        )}
       </div>
 
-      <div className="followup-composer">
-        <textarea
-          ref={editorRef}
-          className="followup-editor"
+      <div className="reply-box">
+        <Composer
+          inputRef={inputRef}
+          draft={thread.draft}
+          onDraft={onDraft}
           aria-label="Chat message"
-          placeholder={`Message ${agent.name}…`}
-          spellCheck={false}
-          rows={1}
-          value={text}
-          onChange={(e) => setText(e.target.value)}
-          onKeyDown={(e) => {
-            if (e.key === "Enter" && !e.shiftKey && !isComposing(e.nativeEvent)) {
-              e.preventDefault();
-              send();
-            }
-          }}
+          placeholder={`Reply to ${agent.name}`}
         />
-        <button
-          type="button"
-          className="icon-btn solid"
-          aria-label="Send message"
-          disabled={!text.trim() || sending}
-          onClick={send}
-        >
-          <Icon name="forward" size={14} />
-        </button>
       </div>
     </div>
   );

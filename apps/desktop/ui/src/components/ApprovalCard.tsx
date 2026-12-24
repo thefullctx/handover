@@ -1,22 +1,17 @@
-import { Icon } from "../Icons";
 import type { ApprovalResult } from "../lib/types";
 
 interface Props {
-  /** The agent asking for a decision. */
   agentName: string;
-  /** The matched permission-marker line surfaced by the daemon. */
+  /** The line the agent is asking with, surfaced by the daemon. */
   question?: string | null;
-  /** True while the decision is in flight (buttons disabled). */
+  /** True while the decision is in flight. */
   approving?: boolean;
-  /** Only the explicit button press injects. */
+  /** Only an explicit press decides. */
   onApprove?: (approve: boolean) => void;
-  /** Result of the last decision, inline. */
+  /** Result of the last decision. */
   note?: ApprovalResult | null;
 }
 
-/**
- * Native macOS-style approval card (secondary Deny left, primary Approve right).
- */
 export default function ApprovalCard({
   agentName,
   question,
@@ -25,48 +20,32 @@ export default function ApprovalCard({
   note,
 }: Props) {
   return (
-    <div className="approval-card" data-testid="approval-card" role="group" aria-label="Approval needed">
-      <span className="approval-card-icon">
-        <Icon name="shield" size={15} />
+    <div className="approval" data-testid="approval-card" role="group" aria-label="Approval needed">
+      <span className="approval-title">
+        <span className="dot" />
+        {agentName} needs your answer
       </span>
-      <div className="approval-card-body">
-        <span className="approval-card-title">
-          {agentName} needs approval
-          {approving && <span className="approval-card-spinner" aria-hidden="true" />}
+      <code className="approval-question">
+        {question?.trim() || "This session is waiting for a decision."}
+      </code>
+      {note && (
+        <span className="approval-note" data-testid="approval-note" role="status">
+          {note.message}
         </span>
-        <span className="approval-card-question">
-          {question?.trim() || "This session is waiting for a decision."}
-        </span>
-        {note && (
-          <span
-            className={`approval-note ${note.verified ? "ok" : "warn"}`}
-            data-testid="approval-note"
-          >
-            {note.message}
-          </span>
-        )}
-        <span className="approval-card-actions" role="group" aria-label="Approval decision">
+      )}
+      <span className="approval-actions">
+        {[true, false].map((approve) => (
           <button
+            key={String(approve)}
             type="button"
-            className="btn ghost"
-            onClick={() => onApprove?.(false)}
+            className={`btn${approve ? " primary" : ""}`}
+            onClick={() => onApprove?.(approve)}
             disabled={approving || !onApprove}
-            aria-label="Deny"
           >
-            Deny
+            {approve ? "Approve" : "Deny"}
           </button>
-          <button
-            type="button"
-            className="btn primary"
-            onClick={() => onApprove?.(true)}
-            disabled={approving || !onApprove}
-            aria-label="Approve"
-          >
-            <Icon name="check" size={13} />
-            Approve
-          </button>
-        </span>
-      </div>
+        ))}
+      </span>
     </div>
   );
 }

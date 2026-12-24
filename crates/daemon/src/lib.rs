@@ -26,7 +26,9 @@ mod status;
 
 pub use approval::{complete_approval, execute_approval, ApprovalPlan, ApprovalRequest};
 pub use capture::{read_file_nofollow, MAX_FILE_CAPTURE_BYTES, MAX_TEXT_CAPTURE_BYTES};
-pub use history::{next_handoff_id, HandoffHistory, SendOutcome, HANDOFF_HISTORY_CAP};
+pub use history::{
+    next_handoff_id, HandoffHistory, RunningHandoffs, SendOutcome, HANDOFF_HISTORY_CAP,
+};
 pub use send::{complete_send, execute_handoff, humanize_agent_error, SendPlan};
 pub use session_state::SessionState;
 pub use status::{
@@ -86,6 +88,8 @@ pub struct Daemon {
     pub port: u16,
     /// Session-only record of recent handoffs (palette, tray, API).
     pub history: HandoffHistory,
+    /// Handoffs in progress, so the palette can stop one.
+    pub running: RunningHandoffs,
     /// Persisted per-agent session state (pinned sessions) — mode 0600 file
     /// next to config, NOT part of HandoffHistory. Survives restarts.
     pub session_state: SessionState,
@@ -150,6 +154,7 @@ impl Daemon {
             api_token,
             registry,
             history: HandoffHistory::default(),
+            running: RunningHandoffs::default(),
             session_state: load_session_state(&session_state_path_for(&config_path)),
             session_state_path: session_state_path_for(&config_path),
             session_scan_home: None,
@@ -879,6 +884,7 @@ mod tests {
             registry,
             port: 0,
             history: HandoffHistory::default(),
+            running: RunningHandoffs::default(),
             session_state: SessionState::default(),
             session_state_path: session_state_path_for(&config_path),
             // Discovery never reads the real user's agent sessions in tests.
@@ -1308,6 +1314,7 @@ mod tests {
             history.record(SendOutcome {
                 id: format!("handoff-{i}"),
                 ok: true,
+                stopped: false,
                 agent_id: format!("agent-{i}"),
                 agent_name: format!("Agent {i}"),
                 action_id: "ask".into(),
@@ -1761,6 +1768,7 @@ mod tests {
                     .into(),
             ),
             duration_ms: 90,
+            stopped: false,
             session_id: Some("20260903_103656_c0f480".into()),
         };
         let msg = humanize_receipt_failure("Hermes", &receipt).expect("humanized");

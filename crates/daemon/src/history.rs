@@ -4,10 +4,10 @@
 //! process) and lives behind its own lock so recording a completed handoff
 //! never requires re-acquiring the daemon lock.
 
-use std::collections::VecDeque;
+use std::collections::{HashMap, VecDeque};
 use std::sync::{Arc, Mutex};
 
-use handover_core::agent::SendReceipt;
+use handover_core::agent::{CancelToken, SendReceipt};
 use handover_core::capture::Capture;
 use serde::Serialize;
 
@@ -23,6 +23,8 @@ pub struct SendOutcome {
     /// rows reference outcomes by this, never by position.
     pub id: String,
     pub ok: bool,
+    /// The user stopped it. `ok` is false, but it is not a failure.
+    pub stopped: bool,
     pub agent_id: String,
     pub agent_name: String,
     /// The action that drove the prompt (e.g. `fix`, `ask`) — shown in the
@@ -102,4 +104,66 @@ pub fn next_handoff_id() -> String {
         "handoff-{}",
         HANDOFF_SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
     )
+}
+
+/// Handoffs an agent is working on right now, by id, so the user can stop one.
+#[derive(Clone, Default)]
+pub struct RunningHandoffs(Arc<Mutex<HashMap<String, CancelToken>>>);
+
+impl RunningHandoffs {
+    /// Lists a handoff as running until the returned guard is dropped.
+    pub fn begin(&self, id: &str, cancel: CancelToken) -> RunningGuard {
+        self.lock().insert(id.to_string(), cancel);
+        RunningGuard {
+            running: self.clone(),
+            id: id.to_string(),
+        }
+    }
+
+    /// Stops a running handoff. False when it already finished.
+    pub fn stop(&self, id: &str) -> bool {
+        let running = self.lock();
+        let cancel = running.get(id);
+        if let Some(cancel) = cancel {
+            cancel.cancel();
+        }
+        cancel.is_some()
+    }
+
+    fn lock(&self) -> std::sync::MutexGuard<'_, HashMap<String, CancelToken>> {
+        self.0.lock().unwrap_or_else(|e| e.into_inner())
+    }
+}
+
+/// Takes its handoff off the running list when dropped, however it ended.
+pub struct RunningGuard {
+    running: RunningHandoffs,
+    id: String,
+}
+
+impl Drop for RunningGuard {
+    fn drop(&mut self) {
+        self.running.lock().remove(&self.id);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_a_running_handoff_can_be_stopped() {
+        let running = RunningHandoffs::default();
+        let (one, two) = (CancelToken::default(), CancelToken::default());
+        let guard = running.begin("handoff-1", one.clone());
+        let _other = running.begin("handoff-2", two.clone());
+
+        assert!(!running.stop("handoff-9"), "unknown id");
+        assert!(running.stop("handoff-1"));
+        assert!(one.is_cancelled());
+        assert!(!two.is_cancelled(), "other handoffs keep running");
+
+        drop(guard);
+        assert!(!running.stop("handoff-1"), "already finished");
+    }
 }

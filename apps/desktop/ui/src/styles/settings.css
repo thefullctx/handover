@@ -1,9 +1,4 @@
-/* ==========================================================================
-   Handover Settings — macOS Tahoe Liquid Glass System Settings split view
-   Floating translucent sidebar, colorful System Settings squircles, SwiftUI
-   FormStyle.grouped inset containers, unified macOS switches, and Tahoe
-   capsule controls.
-   ========================================================================== */
+/* The Settings window: a sidebar, and grouped rows of controls. */
 
 .settings-window {
   height: 100%;
@@ -12,13 +7,6 @@
   color: var(--text);
   font-family: var(--font-sans);
   -webkit-font-smoothing: antialiased;
-}
-
-.settings-window button,
-.settings-window input,
-.settings-window textarea,
-.settings-window select {
-  font-family: inherit;
 }
 
 /* --------------------------------------------------------------------------
@@ -31,7 +19,7 @@
   flex-direction: column;
   padding: 0 10px 12px;
   background: var(--settings-sidebar-bg);
-  border-right: 0.5px solid var(--sep);
+  border-right: 1px solid var(--sep);
 }
 
 /* 52px top drag strip aligns cleanly with native macOS traffic lights */
@@ -68,7 +56,7 @@ html:not(.is-mac) .settings-brand-fallback {
   gap: 9px;
   text-align: left;
   background: transparent;
-  border: 0.5px solid transparent;
+  border: 1px solid transparent;
   border-radius: var(--r-row);
   padding: 6px 8px;
   color: var(--text);
@@ -76,8 +64,6 @@ html:not(.is-mac) .settings-brand-fallback {
   font-size: 13px;
   font-weight: 400;
   cursor: default;
-  transition: background var(--dur-fast) var(--ease),
-    border-color var(--dur-fast) var(--ease);
 }
 
 .settings-nav:hover:not(.active) {
@@ -86,36 +72,20 @@ html:not(.is-mac) .settings-brand-fallback {
 
 .settings-nav.active {
   background: var(--sel-bg);
-  border-color: var(--sel-border);
-  box-shadow: var(--glass-rim-subtle), 0 1px 4px rgba(0, 0, 0, 0.08);
-  font-weight: 500;
+    font-weight: 500;
 }
 
-/* macOS System Settings squircle icon badges */
 .sq-icon {
-  width: 22px;
-  height: 22px;
-  border-radius: 6px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  color: #ffffff;
-  flex-shrink: 0;
-  box-shadow: inset 0 0.5px 0 rgba(255, 255, 255, 0.35),
-    0 1px 2px rgba(0, 0, 0, 0.16);
+  display: inline-flex;
+  color: var(--text-secondary);
 }
 
-.sq-gen {
-  background: linear-gradient(180deg, #98989d 0%, #6e6e73 100%);
+.settings-nav.active .sq-icon {
+  color: var(--accent);
 }
-.sq-agt {
-  background: linear-gradient(180deg, #329bff 0%, #007aff 100%);
-}
-.sq-prv {
-  background: linear-gradient(180deg, #38d462 0%, #24b44b 100%);
-}
-.sq-abt {
-  background: linear-gradient(180deg, #6e6e73 0%, #48484a 100%);
+
+:root[data-theme="dark"] .settings-nav.active .sq-icon {
+  color: var(--text);
 }
 
 /* --------------------------------------------------------------------------
@@ -147,7 +117,7 @@ html:not(.is-mac) .settings-brand-fallback {
 
 .settings-sub {
   font-size: 12px;
-  color: var(--text-tertiary);
+  color: var(--text-secondary);
 }
 
 .settings-body {
@@ -158,7 +128,6 @@ html:not(.is-mac) .settings-brand-fallback {
   gap: 14px;
   padding: 10px 22px 22px;
   max-width: 720px;
-  animation: step-in var(--dur) var(--ease-out);
 }
 
 .settings-section {
@@ -186,9 +155,8 @@ html:not(.is-mac) .settings-brand-fallback {
    -------------------------------------------------------------------------- */
 .settings-group {
   background: var(--group-bg);
-  border: 0.5px solid var(--sep);
+  border: 1px solid var(--sep);
   border-radius: var(--r-group);
-  box-shadow: var(--glass-rim-subtle);
   overflow: visible;
 }
 
@@ -207,7 +175,7 @@ html:not(.is-mac) .settings-brand-fallback {
   top: 0;
   left: 14px;
   right: 0;
-  height: 0.5px;
+  height: 1px;
   background: var(--sep);
 }
 
@@ -223,7 +191,7 @@ html:not(.is-mac) .settings-brand-fallback {
 }
 
 .info-desc {
-  font-size: 11px;
+  font-size: 12px;
   color: var(--text-secondary);
   line-height: 1.45;
   margin-top: 1px;
@@ -257,7 +225,7 @@ html:not(.is-mac) .settings-brand-fallback {
   gap: 2px;
   padding: 2.5px;
   background: var(--recessed);
-  border: 0.5px solid var(--sep);
+  border: 1px solid var(--sep);
   border-radius: var(--r-pill);
   flex-shrink: 0;
 }
@@ -272,8 +240,6 @@ html:not(.is-mac) .settings-brand-fallback {
   padding: 4px 11px;
   border-radius: var(--r-pill);
   cursor: default;
-  transition: background var(--dur-fast) var(--ease),
-    color var(--dur-fast) var(--ease);
 }
 
 .seg-btn:hover:not(.active) {
@@ -283,7 +249,6 @@ html:not(.is-mac) .settings-brand-fallback {
 .seg-btn.active {
   background: var(--seg-thumb);
   color: var(--text);
-  box-shadow: var(--seg-shadow);
 }
 
 /* --------------------------------------------------------------------------
@@ -330,7 +295,7 @@ html:not(.is-mac) .settings-brand-fallback {
   height: 14px;
   border-radius: var(--r-pill);
   background: #ffffff;
-  border: 0.5px solid rgba(0, 0, 0, 0.16);
+  border: 1px solid rgba(0, 0, 0, 0.16);
   box-shadow: 0 1px 3px rgba(0, 0, 0, 0.28);
   cursor: default;
 }
@@ -340,7 +305,7 @@ html:not(.is-mac) .settings-brand-fallback {
   height: 14px;
   border-radius: var(--r-pill);
   background: #ffffff;
-  border: 0.5px solid rgba(0, 0, 0, 0.16);
+  border: 1px solid rgba(0, 0, 0, 0.16);
   box-shadow: 0 1px 3px rgba(0, 0, 0, 0.28);
   cursor: default;
 }
@@ -355,9 +320,8 @@ html:not(.is-mac) .settings-brand-fallback {
   flex-shrink: 0;
   border-radius: var(--r-pill);
   background: var(--recessed);
-  border: 0.5px solid var(--sep);
+  border: 1px solid var(--sep);
   cursor: default;
-  transition: background var(--dur) var(--ease), border-color var(--dur) var(--ease);
   appearance: none;
   -webkit-appearance: none;
 }
@@ -372,7 +336,6 @@ html:not(.is-mac) .settings-brand-fallback {
   border-radius: 50%;
   background: #ffffff;
   box-shadow: 0 1px 2.5px rgba(0, 0, 0, 0.28);
-  transition: transform var(--dur) var(--ease-out);
 }
 
 .switch:checked {
@@ -397,7 +360,7 @@ html:not(.is-mac) .settings-brand-fallback {
   width: 15px;
   height: 15px;
   border-radius: 4.5px;
-  border: 0.5px solid var(--border-strong);
+  border: 1px solid var(--border-strong);
   background: var(--recessed);
   display: inline-grid;
   place-content: center;
@@ -434,7 +397,7 @@ html:not(.is-mac) .settings-brand-fallback {
   font-size: 12px;
   font-weight: 500;
   background: var(--recessed);
-  border: 0.5px solid var(--sep);
+  border: 1px solid var(--sep);
   border-radius: var(--r-xs);
   padding: 4px 9px;
 }
@@ -453,7 +416,7 @@ html:not(.is-mac) .settings-brand-fallback {
 }
 
 .shortcut-grid-action {
-  font-size: 12.5px;
+  font-size: 13px;
   color: var(--text);
 }
 
@@ -477,14 +440,13 @@ html:not(.is-mac) .settings-brand-fallback {
 }
 
 .field-label {
-  font-size: 11.5px;
+  font-size: 12px;
   font-weight: 500;
   color: var(--text-secondary);
 }
 
 .field-hint {
-  opacity: 0.72;
-  font-size: 10.5px;
+  font-size: 12px;
   font-weight: 400;
 }
 
@@ -494,15 +456,13 @@ html:not(.is-mac) .settings-brand-fallback {
 .field textarea {
   padding: 7px 11px;
   background: var(--recessed);
-  border: 0.5px solid var(--sep);
+  border: 1px solid var(--sep);
   border-radius: var(--r-sm);
   color: var(--text);
   font-family: var(--font-sans);
-  font-size: 12.5px;
+  font-size: 13px;
   outline: none;
   user-select: text;
-  transition: border-color var(--dur-fast) var(--ease),
-    box-shadow var(--dur-fast) var(--ease);
 }
 
 .field input:focus,
@@ -513,14 +473,14 @@ html:not(.is-mac) .settings-brand-fallback {
 
 .field input::placeholder,
 .field textarea::placeholder {
-  color: var(--text-tertiary);
+  color: var(--text-secondary);
 }
 
 .field textarea {
   resize: vertical;
   min-height: 110px;
   font-family: var(--font-mono);
-  font-size: 11.5px;
+  font-size: 12px;
   line-height: 1.5;
 }
 
@@ -528,7 +488,7 @@ html:not(.is-mac) .settings-brand-fallback {
   flex-direction: row;
   align-items: center;
   gap: 8px;
-  font-size: 12.5px;
+  font-size: 13px;
   color: var(--text);
   padding: 2px 0;
 }
@@ -557,7 +517,7 @@ html:not(.is-mac) .settings-brand-fallback {
   padding: 8px 12px;
   border-radius: var(--r-sm);
   background: var(--error-soft);
-  border: 0.5px solid rgba(255, 69, 58, 0.35);
+  border: 1px solid var(--error);
   color: var(--error);
   font-size: 12px;
   line-height: 1.45;
@@ -594,7 +554,7 @@ html:not(.is-mac) .settings-brand-fallback {
   flex-shrink: 0;
   border-radius: var(--r-tile);
   background: var(--control-bg);
-  border: 0.5px solid var(--sep);
+  border: 1px solid var(--sep);
   overflow: hidden;
 }
 
@@ -616,7 +576,7 @@ html:not(.is-mac) .settings-brand-fallback {
 }
 
 .agent-status {
-  font-size: 11px;
+  font-size: 12px;
   color: var(--text-secondary);
 }
 
@@ -656,14 +616,14 @@ html:not(.is-mac) .settings-brand-fallback {
 
 .cmd-details {
   padding-top: 8px;
-  border-top: 0.5px solid var(--sep);
+  border-top: 1px solid var(--sep);
   display: flex;
   flex-direction: column;
   gap: 5px;
 }
 
 .cmd-details code {
-  font-size: 11px;
+  font-size: 12px;
   color: var(--text-secondary);
   word-break: break-all;
 }
@@ -678,7 +638,7 @@ html:not(.is-mac) .settings-brand-fallback {
   gap: 8px;
   padding: 10px 12px;
   background: var(--accent-softer);
-  border: 0.5px solid var(--accent-soft);
+  border: 1px solid var(--accent-soft);
   border-radius: var(--r-row);
 }
 
@@ -698,10 +658,10 @@ html:not(.is-mac) .settings-brand-fallback {
   min-width: 0;
   padding: 5px 10px;
   background: var(--control-bg);
-  border: 0.5px solid var(--sep);
+  border: 1px solid var(--sep);
   border-radius: var(--r-sm);
   color: var(--text);
-  font-size: 12.5px;
+  font-size: 13px;
   outline: none;
 }
 
@@ -730,10 +690,9 @@ html:not(.is-mac) .settings-brand-fallback {
   background: var(--popover-bg);
   backdrop-filter: blur(24px) saturate(180%);
   -webkit-backdrop-filter: blur(24px) saturate(180%);
-  border: 0.5px solid var(--border);
+  border: 1px solid var(--border);
   border-radius: var(--r-row);
-  box-shadow: var(--shadow-2), var(--glass-rim-subtle);
-  animation: step-in var(--dur-fast) var(--ease-out);
+  box-shadow: var(--shadow-2);
 }
 
 .menu-pop button {
@@ -746,7 +705,7 @@ html:not(.is-mac) .settings-brand-fallback {
   border-radius: var(--r-sm);
   background: transparent;
   color: var(--text);
-  font-size: 12.5px;
+  font-size: 13px;
   text-align: left;
   cursor: default;
 }
@@ -761,25 +720,25 @@ html:not(.is-mac) .settings-brand-fallback {
 }
 
 .menu-pop button.danger:hover:not(:disabled) {
-  background: var(--error);
+  background: #b3190f;
   color: #ffffff;
 }
 
 .menu-pop button.danger.armed {
-  background: var(--error);
+  background: #b3190f;
   color: #ffffff;
 }
 
 .menu-sep {
-  height: 0.5px;
+  height: 1px;
   background: var(--sep);
   margin: 3px 6px;
 }
 
 .menu-note {
   padding: 5px 9px;
-  font-size: 11px;
-  color: var(--text-tertiary);
+  font-size: 12px;
+  color: var(--text-secondary);
 }
 
 /* --------------------------------------------------------------------------
@@ -822,7 +781,7 @@ html:not(.is-mac) .settings-brand-fallback {
 }
 
 .about-blurb {
-  font-size: 12.5px;
+  font-size: 13px;
   line-height: 1.55;
   color: var(--text-secondary);
   max-width: 420px;
@@ -856,12 +815,12 @@ html:not(.is-mac) .settings-brand-fallback {
   overflow-y: auto;
   text-align: left;
   background: var(--group-bg);
-  border: 0.5px solid var(--sep);
+  border: 1px solid var(--sep);
   border-radius: var(--r-group);
   padding: var(--sp-3);
   margin-top: 6px;
   font-family: var(--font-mono);
-  font-size: 11px;
+  font-size: 12px;
   line-height: 1.55;
   color: var(--text-secondary);
   user-select: text;
@@ -870,7 +829,7 @@ html:not(.is-mac) .settings-brand-fallback {
 }
 
 .about-license {
-  font-size: 11px;
-  color: var(--text-tertiary);
+  font-size: 12px;
+  color: var(--text-secondary);
   margin-top: 4px;
 }

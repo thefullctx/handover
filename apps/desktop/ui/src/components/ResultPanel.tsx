@@ -1,143 +1,92 @@
-import { Icon } from "../Icons";
-import { cleanReply, failureMessage, fmtDuration, outcomeTitle, truncate } from "../lib/format";
+import { AgentLogo, Icon } from "../Icons";
+import {
+  captureSnippet,
+  cleanReply,
+  failureMessage,
+  fmtDuration,
+  sessionTimeLabel,
+  truncate,
+} from "../lib/format";
 import { Markdown } from "../lib/markdown";
+import { copyText } from "../lib/tauri";
 import type { SendOutcome } from "../lib/types";
-import { DetailChevron } from "./ui";
 
 interface Props {
   outcome: SendOutcome;
-  /** True when this panel was opened from history (Back instead of Close). */
-  fromHistory: boolean;
   onBack: () => void;
-  onCopyReply: () => void;
-  onCopyPrompt: () => void;
   onChat: () => void;
-  onRepeatWithAnotherAgent: () => void;
-  onClose: () => void;
+  onAskAgain: () => void;
+  onAnotherAgent: () => void;
 }
 
-/**
- * A completed handoff reads as a resolved loop: a human outcome title first,
- * then the answer rendered as formatted Markdown.
- */
-export default function ResultPanel({
-  outcome,
-  fromHistory,
-  onBack,
-  onCopyReply,
-  onCopyPrompt,
-  onChat,
-  onRepeatWithAnotherAgent,
-  onClose,
-}: Props) {
-  const stdout = cleanReply(outcome.receipt?.stdout ?? "");
-  const stderr = outcome.receipt?.stderr?.trim() ?? "";
-  const dur = outcome.receipt ? fmtDuration(outcome.receipt.duration_ms) : "—";
-  const ok = outcome.ok;
+/** One past handoff: what was asked, what came back, and what to do next. */
+export default function ResultPanel({ outcome: o, onBack, onChat, onAskAgain, onAnotherAgent }: Props) {
+  const reply = cleanReply(o.receipt?.stdout ?? "");
+  const stderr = o.receipt?.stderr?.trim() ?? "";
+  // What had arrived before a stop is still an answer worth reading.
+  const ok = o.ok || !!o.stopped;
+  const facts = [
+    o.stopped ? "Stopped" : ok ? null : "Failed",
+    o.created_at ? sessionTimeLabel(o.created_at) : null,
+    o.receipt ? `took ${fmtDuration(o.receipt.duration_ms)}` : null,
+  ].filter(Boolean);
 
   return (
-    <div className="result-panel" data-testid="result-panel">
-      <div className="result-head">
-        <div className={`result-badge ${ok ? "ok" : "fail"}`}>
-          <Icon name={ok ? "check" : "close"} size={17} />
-        </div>
-        <div className="result-meta">
-          <h2 className="result-title">{outcomeTitle(outcome)}</h2>
-          <div className="result-sub">
-            <span>{outcome.agent_name}</span>
-            <span className="dot-sep">·</span>
-            <span>{dur}</span>
-            <span className="dot-sep">·</span>
-            <span>{outcome.action_id}</span>
-          </div>
-        </div>
-      </div>
-
-      {ok ? (
-        <div className="answer-box">
-          {stdout ? (
+    <>
+      <header className="view-head" data-tauri-drag-region>
+        <button type="button" className="icon-btn" aria-label="Back" onClick={onBack}>
+          <Icon name="back" size={18} />
+        </button>
+        <span className="row-logo small">
+          <AgentLogo id={o.agent_id} size={30} />
+        </span>
+        <span className="row-main" data-tauri-drag-region>
+          <span className="row-title">{o.agent_name}</span>
+          <span className="row-line">{facts.join(", ")}</span>
+        </span>
+      </header>
+      <div className="view-body thread" data-testid="result-panel">
+        <div className="mine">{truncate(captureSnippet(o.capture ?? null) || o.prompt, 8000)}</div>
+        {ok ? (
+          reply ? (
             <div className="chat-md">
-              <Markdown text={truncate(stdout, 8000)} />
+              <Markdown text={truncate(reply, 20000)} />
             </div>
           ) : (
-            <p className="answer-empty">The agent finished without returning text output.</p>
-          )}
-        </div>
-      ) : (
-        <div className="answer-box">
-          <p className="error-text">{failureMessage(outcome)}</p>
-        </div>
-      )}
-
-      {!ok && (stdout || stderr) && (
-        <details className="result-details">
-          <summary>
-            <DetailChevron /> Agent output
-          </summary>
-          <pre className="err">{truncate(stderr || stdout, 6000)}</pre>
+            <p className="quiet">The agent finished without returning text.</p>
+          )
+        ) : (
+          <p className="error-text">{failureMessage(o)}</p>
+        )}
+        {o.stopped && <p className="quiet">Stopped</p>}
+        {(stderr || (!ok && reply)) && (
+          <details className="details">
+            <summary>Agent output</summary>
+            <pre>{truncate(stderr || reply, 6000)}</pre>
+          </details>
+        )}
+        <details className="details">
+          <summary>Exact text that was sent</summary>
+          <pre>{truncate(o.prompt, 20000)}</pre>
+          <button type="button" className="link-btn" onClick={() => void copyText(o.prompt)}>
+            Copy sent text
+          </button>
         </details>
-      )}
-
-      {ok && (
-        <>
-          {stdout && stdout.length > 8000 && (
-            <details className="result-details">
-              <summary>
-                <DetailChevron /> Full output
-              </summary>
-              <pre>{truncate(stdout, 20000)}</pre>
-            </details>
-          )}
-          {stderr && (
-            <details className="result-details">
-              <summary>
-                <DetailChevron /> Errors (stderr)
-              </summary>
-              <pre className="err">{truncate(stderr, 6000)}</pre>
-            </details>
-          )}
-        </>
-      )}
-
-      <details className="result-details">
-        <summary>
-          <DetailChevron /> Prompt that was sent
-        </summary>
-        <pre className="prompt">{truncate(outcome.prompt, 20000)}</pre>
-      </details>
-
+      </div>
       <div className="result-actions">
-        <button
-          type="button"
-          className="btn primary"
-          onClick={onCopyReply}
-          disabled={!stdout}
-          aria-label="Copy answer"
-        >
-          <Icon name="copy" size={13} />
-          Copy answer
-        </button>
-        <button type="button" className="btn" onClick={onCopyPrompt}>
-          Copy prompt
-        </button>
-        <button type="button" className="btn" onClick={onChat}>
-          <Icon name="forward" size={13} />
+        <button type="button" className="btn primary" onClick={onChat}>
           Keep chatting
         </button>
-        <button type="button" className="btn" onClick={onRepeatWithAnotherAgent}>
-          <Icon name="swap" size={13} />
+        <button type="button" className="btn" disabled={!reply} onClick={() => void copyText(reply)}>
+          Copy answer
+        </button>
+        <button type="button" className="btn" onClick={onAskAgain}>
+          Ask again
+        </button>
+        <button type="button" className="btn" onClick={onAnotherAgent}>
           Another agent
         </button>
-        {fromHistory ? (
-          <button type="button" className="btn" onClick={onBack}>
-            Back
-          </button>
-        ) : (
-          <button type="button" className="btn" onClick={onClose}>
-            Close
-          </button>
-        )}
       </div>
-    </div>
+    </>
   );
 }

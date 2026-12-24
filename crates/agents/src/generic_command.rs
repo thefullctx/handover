@@ -17,6 +17,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
 
+use crate::claude_stream::{live_command, ClaudeStream};
 use handover_config::{compat_for_config, AgentConfig};
 use handover_core::agent::{
     Agent, AgentError, AgentMeta, AgentRequest, AgentStatus, OutputChannel, OutputSink, SendReceipt,
@@ -164,7 +165,7 @@ impl Agent for GenericCommandAgent {
         run_command(
             &self.config,
             self.config.command.trim(),
-            &request.prompt,
+            request,
             None,
             stream,
         )
@@ -182,10 +183,19 @@ impl Agent for GenericCommandAgent {
 pub(crate) fn run_command(
     config: &AgentConfig,
     command: &str,
-    prompt: &str,
+    request: &AgentRequest,
     session: Option<&str>,
     stream: Option<OutputSink>,
 ) -> Result<SendReceipt, AgentError> {
+    let prompt = request.prompt.as_str();
+    if request.cancel.is_cancelled() {
+        return Ok(stopped_receipt(config, String::new(), String::new(), 0));
+    }
+    // Streaming flags are added only while someone is watching, so scripts
+    // and the CLI keep running exactly the command the user configured.
+    let live = stream.as_ref().and_then(|_| live_command(command));
+    let decoder = live.as_ref().map(|_| ClaudeStream::default());
+    let command = live.as_deref().unwrap_or(command);
     let start = Instant::now();
     let timeout = Duration::from_secs(config.timeout_secs.unwrap_or(120));
     let name = config.name.clone();
@@ -267,14 +277,15 @@ pub(crate) fn run_command(
     let stdout_h = child
         .stdout
         .take()
-        .map(|r| drain_capped(r, stream.clone(), OutputChannel::Stdout));
+        .map(|r| drain_capped(r, stream.clone(), OutputChannel::Stdout, decoder));
     let stderr_h = child
         .stderr
         .take()
-        .map(|r| drain_capped(r, stream, OutputChannel::Stderr));
+        .map(|r| drain_capped(r, stream, OutputChannel::Stderr, None));
 
     enum WaitOutcome {
         Done(std::process::ExitStatus),
+        Stopped,
         TimedOut,
         WaitError(std::io::Error),
     }
@@ -283,6 +294,10 @@ pub(crate) fn run_command(
         match child.try_wait() {
             Ok(Some(status)) => break WaitOutcome::Done(status),
             Ok(None) => {
+                if request.cancel.is_cancelled() {
+                    stop_child_tree(&mut child);
+                    break WaitOutcome::Stopped;
+                }
                 if start.elapsed() > timeout {
                     kill_child_tree(&mut child);
                     let _ = child.wait();
@@ -300,8 +315,8 @@ pub(crate) fn run_command(
 
     // Join drain threads after the child is reaped so pipes close and
     // readers finish (including on timeout).
-    let stdout = join_drain(stdout_h);
-    let stderr = join_drain(stderr_h);
+    let (stdout, session_id) = join_drain(stdout_h);
+    let (stderr, _) = join_drain(stderr_h);
 
     // prompt_file Drop cleans the temp file as this function returns
     match outcome {
@@ -320,9 +335,14 @@ pub(crate) fn run_command(
                 stdout: Some(stdout),
                 stderr: Some(stderr),
                 duration_ms: start.elapsed().as_millis() as u64,
-                session_id: None,
+                stopped: false,
+                session_id,
             })
         }
+        WaitOutcome::Stopped => Ok(SendReceipt {
+            session_id,
+            ..stopped_receipt(config, stdout, stderr, start.elapsed().as_millis() as u64)
+        }),
         WaitOutcome::TimedOut => Err(AgentError::Timeout {
             agent: name,
             secs: timeout.as_secs(),
@@ -334,6 +354,25 @@ pub(crate) fn run_command(
     }
 }
 
+fn stopped_receipt(
+    config: &AgentConfig,
+    stdout: String,
+    stderr: String,
+    duration_ms: u64,
+) -> SendReceipt {
+    SendReceipt {
+        ok: false,
+        agent_id: config.id.clone(),
+        agent_name: config.name.clone(),
+        detail: "Stopped".to_string(),
+        stdout: Some(stdout),
+        stderr: Some(stderr),
+        duration_ms,
+        stopped: true,
+        session_id: None,
+    }
+}
+
 /// Continuously read a pipe, keeping at most `MAX_CAPTURED_OUTPUT_BYTES` and
 /// forwarding every chunk to `sink` (live streaming) as it arrives. Always
 /// drains fully so the child cannot block on a full pipe buffer.
@@ -341,11 +380,17 @@ pub(crate) fn run_command(
 /// Multi-byte UTF-8 characters that straddle a chunk boundary are carried
 /// over (up to 3 trailing bytes) so the live stream — and the stored
 /// receipt — never show a spurious replacement character.
+///
+/// With a `decoder`, the pipe carries Claude Code events: both the sink and
+/// the kept text get the reply they contain, so the cap applies to the reply
+/// and not to the much larger event stream around it. Also returns the
+/// session id the events named.
 fn drain_capped(
     mut reader: impl Read + Send + 'static,
     sink: Option<OutputSink>,
     channel: OutputChannel,
-) -> std::thread::JoinHandle<String> {
+    mut decoder: Option<ClaudeStream>,
+) -> std::thread::JoinHandle<Drained> {
     std::thread::spawn(move || {
         let mut kept = Vec::new();
         let mut tmp = [0u8; 8192];
@@ -370,6 +415,15 @@ fn drain_capped(
                     // Split off any trailing incomplete UTF-8 sequence (kept
                     // for the next chunk); the prefix is fully decodable.
                     let split = utf8_complete_prefix_len(&buf);
+                    if let Some(decoder) = &mut decoder {
+                        let text = decoder.push(&String::from_utf8_lossy(&buf[..split]));
+                        if let (Some(sink), false) = (&sink, text.is_empty()) {
+                            sink(channel, &text);
+                        }
+                        carry.clear();
+                        carry.extend_from_slice(&buf[split..]);
+                        continue;
+                    }
                     if let Some(sink) = &sink {
                         sink(channel, &String::from_utf8_lossy(&buf[..split]));
                     }
@@ -389,11 +443,26 @@ fn drain_capped(
                 Err(_) => break,
             }
         }
+        let mut session_id = None;
+        if let Some(mut decoder) = decoder {
+            let text = decoder.finish();
+            if let (Some(sink), false) = (&sink, text.is_empty()) {
+                sink(channel, &text);
+            }
+            session_id = decoder.session_id().map(Into::into);
+            kept = decoder.reply().into_bytes();
+            truncated = kept.len() > MAX_CAPTURED_OUTPUT_BYTES;
+            if truncated {
+                let end = utf8_complete_prefix_len(&kept[..MAX_CAPTURED_OUTPUT_BYTES]);
+                kept.truncate(end);
+            }
+        }
         let body = String::from_utf8_lossy(&kept).into_owned();
         if truncated {
-            format!("[output truncated to {MAX_CAPTURED_OUTPUT_BYTES} bytes]\n{body}")
+            let note = format!("[output truncated to {MAX_CAPTURED_OUTPUT_BYTES} bytes]");
+            (format!("{note}\n{body}"), session_id)
         } else {
-            body
+            (body, session_id)
         }
     })
 }
@@ -417,8 +486,38 @@ fn utf8_complete_prefix_len(buf: &[u8]) -> usize {
     i - 1
 }
 
-fn join_drain(handle: Option<std::thread::JoinHandle<String>>) -> String {
+/// What a pipe carried: the kept text, and the session id if it named one.
+type Drained = (String, Option<String>);
+
+fn join_drain(handle: Option<std::thread::JoinHandle<Drained>>) -> Drained {
     handle.and_then(|h| h.join().ok()).unwrap_or_default()
+}
+
+/// How long a stopped agent gets to clean up before it is killed.
+const STOP_GRACE: Duration = Duration::from_secs(2);
+
+/// Stops the agent process tree at the user's request: asks politely, then
+/// kills whatever is left after [`STOP_GRACE`]. Waits for the whole group, not
+/// just the shell, so nothing keeps working (or holds the output pipes open)
+/// behind the user's back.
+fn stop_child_tree(child: &mut Child) {
+    #[cfg(unix)]
+    {
+        let group = child.id() as i32;
+        let start = Instant::now();
+        // SAFETY: plain signals to the process group this child leads.
+        unsafe { libc::killpg(group, libc::SIGTERM) };
+        while start.elapsed() < STOP_GRACE {
+            let _ = child.try_wait(); // reap the shell, or the group never empties
+            if unsafe { libc::killpg(group, 0) } != 0 {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(25));
+        }
+        unsafe { libc::killpg(group, libc::SIGKILL) };
+    }
+    let _ = child.kill();
+    let _ = child.wait();
 }
 
 /// Kill the agent process tree. On Unix the child was started in its own
@@ -752,7 +851,114 @@ mod tests {
             action: builtin_actions().remove(0),
             prompt: prompt.to_string(),
             session: None,
+            cancel: Default::default(),
         }
+    }
+
+    /// Runs `command` and presses Stop after 300 ms.
+    fn send_then_stop(command: &str) -> (SendReceipt, Duration) {
+        let agent = agent_with(command, Some(30));
+        let request = request_for("x");
+        let cancel = request.cancel.clone();
+        std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(300));
+            cancel.cancel();
+        });
+        let start = Instant::now();
+        let receipt = agent.send(&request, None).unwrap();
+        (receipt, start.elapsed())
+    }
+
+    #[test]
+    fn stop_ends_the_command_and_keeps_its_output() {
+        let (receipt, took) = send_then_stop("printf partial; sleep 8");
+        assert!(took < Duration::from_secs(2), "took {took:?}");
+        assert!(receipt.stopped);
+        assert!(!receipt.ok);
+        assert_eq!(receipt.detail, "Stopped");
+        assert_eq!(receipt.stdout.as_deref(), Some("partial"));
+    }
+
+    #[test]
+    fn stop_forces_a_command_that_ignores_the_polite_signal() {
+        let (receipt, took) =
+            send_then_stop("trap '' TERM; printf stubborn; i=0; while [ $i -lt 80 ]; do sleep 0.1; i=$((i+1)); done");
+        assert!(receipt.stopped);
+        assert!(took >= Duration::from_secs(2), "took {took:?}");
+        assert!(took < Duration::from_secs(4), "took {took:?}");
+        assert_eq!(receipt.stdout.as_deref(), Some("stubborn"));
+    }
+
+    #[test]
+    fn stop_ends_background_children_holding_the_pipe() {
+        let (receipt, took) = send_then_stop("(trap '' TERM; sleep 8) & printf parent; wait");
+        assert!(receipt.stopped);
+        assert!(took < Duration::from_secs(4), "took {took:?}");
+    }
+
+    #[test]
+    fn a_request_stopped_before_it_starts_never_runs() {
+        let marker = std::env::temp_dir().join(format!("handover-{}", uuid::Uuid::new_v4()));
+        let agent = agent_with(&format!("touch {}", marker.display()), None);
+        let request = request_for("x");
+        request.cancel.cancel();
+        let receipt = agent.send(&request, None).unwrap();
+        let ran = marker.exists();
+        let _ = std::fs::remove_file(&marker);
+        assert!(receipt.stopped);
+        assert!(!ran, "a stopped request must not reach the agent");
+    }
+
+    /// A stand-in for the `claude` program that prints `lines`, or its
+    /// arguments when it was not asked for stream-json.
+    #[cfg(unix)]
+    fn fake_claude(lines: &str) -> (PathBuf, PathBuf) {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = std::env::temp_dir().join(format!("handover-claude-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("lines"), lines).unwrap();
+        let bin = dir.join("claude");
+        let script = format!(
+            "#!/bin/sh\ncase \"$*\" in *stream-json*) cat '{}';; *) printf 'plain reply';; esac\n",
+            dir.join("lines").display()
+        );
+        std::fs::write(&bin, script).unwrap();
+        std::fs::set_permissions(&bin, std::fs::Permissions::from_mode(0o755)).unwrap();
+        (dir, bin)
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn claude_replies_stream_as_text_when_someone_is_watching() {
+        // Hook output alone is larger than the capture cap: it must not
+        // crowd the reply out.
+        let noise = format!(
+            "{{\"type\":\"system\",\"output\":\"{}\"}}\n",
+            "n".repeat(MAX_CAPTURED_OUTPUT_BYTES + 10)
+        );
+        let lines = noise
+            + r#"{"type":"stream_event","event":{"type":"content_block_delta","delta":{"type":"text_delta","text":"Hel"}},"parent_tool_use_id":null}
+{"type":"stream_event","event":{"type":"content_block_delta","delta":{"type":"text_delta","text":"lo"}},"parent_tool_use_id":null}
+{"type":"result","subtype":"success","is_error":false,"result":"Hello","session_id":"019ffd73-95b5-7240-b6bb-a39b1952730b"}
+"#;
+        let (dir, bin) = fake_claude(&lines);
+        let agent = agent_with(&format!("{} -p \"{{PROMPT}}\"", bin.display()), None);
+        let seen = Arc::new(Mutex::new(String::new()));
+        let sink: OutputSink = {
+            let seen = seen.clone();
+            Arc::new(move |_, chunk| seen.lock().unwrap().push_str(chunk))
+        };
+        let live = agent.send(&request_for("hi"), Some(sink)).unwrap();
+        let quiet = agent.send(&request_for("hi"), None).unwrap();
+        let _ = std::fs::remove_dir_all(&dir);
+
+        assert_eq!(*seen.lock().unwrap(), "Hello");
+        assert_eq!(live.stdout.as_deref(), Some("Hello"));
+        assert_eq!(
+            live.session_id.as_deref(),
+            Some("019ffd73-95b5-7240-b6bb-a39b1952730b")
+        );
+        assert_eq!(quiet.stdout.as_deref(), Some("plain reply"));
     }
 
     fn agent_with(command: &str, timeout: Option<u64>) -> GenericCommandAgent {
@@ -1244,8 +1450,8 @@ mod tests {
             data: b"a\xE2\x82\xACb\xF0\x9F\x99\x82".to_vec(), // "a€b🙂"
             pos: 0,
         };
-        let handle = drain_capped(reader, Some(sink), OutputChannel::Stdout);
-        let kept = handle.join().unwrap();
+        let handle = drain_capped(reader, Some(sink), OutputChannel::Stdout, None);
+        let kept = handle.join().unwrap().0;
         assert_eq!(kept, "a€b🙂", "stored output must decode cleanly");
         assert_eq!(
             streamed.lock().unwrap().as_str(),

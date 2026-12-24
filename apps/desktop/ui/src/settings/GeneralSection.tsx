@@ -22,12 +22,28 @@ interface Props {
   info: AppInfo;
   onInfoChange: (patch: Partial<AppInfo>) => void;
   onError: (msg: string) => void;
+  /** Scroll to the keyboard shortcuts, once. */
+  showShortcuts?: boolean;
+  onShortcutsShown?: () => void;
 }
 
 const OPACITY_MIN = 40; // percent — matches backend clamp 0.4
 const OPACITY_MAX = 100;
 
-export default function GeneralSection({ info, onInfoChange, onError }: Props) {
+export default function GeneralSection({
+  info,
+  onInfoChange,
+  onError,
+  showShortcuts = false,
+  onShortcutsShown,
+}: Props) {
+  const shortcutsRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!showShortcuts) return;
+    shortcutsRef.current?.scrollIntoView();
+    onShortcutsShown?.();
+  }, [onShortcutsShown, showShortcuts]);
+
   const [recording, setRecording] = useState(false);
   const [recordError, setRecordError] = useState("");
   const [savingShortcut, setSavingShortcut] = useState(false);
@@ -318,14 +334,20 @@ export default function GeneralSection({ info, onInfoChange, onError }: Props) {
       {recordError && <p className="manage-error">{recordError}</p>}
 
       <div className="settings-section">Keyboard shortcuts</div>
-      <div className="settings-group shortcut-grid" aria-label="Keyboard shortcuts">
-        <ShortcutRow keys={[formatShortcut(info.shortcut)]} action="Open the palette from anywhere" />
-        <ShortcutRow keys={["Type"]} action="Filter agents" />
+      <div
+        ref={shortcutsRef}
+        className="settings-group shortcut-grid"
+        aria-label="Keyboard shortcuts"
+      >
+        <ShortcutRow keys={[formatShortcut(info.shortcut)]} action="Show or hide Handover from any app" />
+        <ShortcutRow keys={["↵"]} action="Send to the selected agent" />
+        <ShortcutRow keys={["⇧", "↵"]} action="Start a new line" />
         <ShortcutRow keys={["↑", "↓"]} action="Choose an agent" />
-        <ShortcutRow keys={["↵"]} action="Chat with the selected agent" />
-        <ShortcutRow keys={["⌘", "↵"]} action="Send a chat message" />
+        <ShortcutRow keys={["@"]} action="Find an agent by name" />
+        <ShortcutRow keys={["⌘", "1–9"]} action="Go straight to an agent in the list" />
+        <ShortcutRow keys={["⌘", "Y"]} action="Open history" />
         <ShortcutRow keys={["⌘", ","]} action="Open Settings" />
-        <ShortcutRow keys={["esc"]} action="Clear filter, go back, or dismiss" />
+        <ShortcutRow keys={["esc"]} action="Go back, or hide the list" />
       </div>
     </>
   );

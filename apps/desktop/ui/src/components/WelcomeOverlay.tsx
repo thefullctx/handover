@@ -1,150 +1,93 @@
 import { useEffect, useRef } from "react";
-import { AgentLogo, HandoverMark, Icon } from "../Icons";
+import { AgentLogo, HandoverMark } from "../Icons";
 import { formatShortcut } from "../lib/format";
-import type { GalleryAgent } from "../lib/types";
+import type { AgentMeta, GalleryAgent } from "../lib/types";
 
 interface Props {
-  /** The configured accelerator, e.g. `CmdOrCtrl+Shift+A`. */
   shortcut: string;
-  /** Detected-but-not-added catalog agents (installed ones first). */
+  /** Agents that are set up and installed. */
+  ready: AgentMeta[];
+  /** Catalog agents; installed ones that aren't set up can be added here. */
   gallery: GalleryAgent[];
-  /** One-click add from the welcome screen (no navigation). */
   onAddAgent: (a: GalleryAgent) => void;
+  onOpenSettings: () => void;
   onDismiss: () => void;
 }
 
-/**
- * First-run onboarding — Apple "What's New"-style sheet with one-tap agent
- * additions and an icon-left feature overview.
- */
+/** First launch: what was found on this computer, and the hotkey to press. */
 export default function WelcomeOverlay({
   shortcut,
+  ready,
   gallery,
   onAddAgent,
+  onOpenSettings,
   onDismiss,
 }: Props) {
-  const glyph = formatShortcut(shortcut);
   const startRef = useRef<HTMLButtonElement>(null);
+  useEffect(() => startRef.current?.focus(), []);
 
-  const candidates = [...gallery]
-    .filter((a) => !a.configured)
-    .sort((a, b) => Number(!!b.detected_path) - Number(!!a.detected_path));
-  const showPicker = candidates.length > 0;
-
-  useEffect(() => {
-    startRef.current?.focus();
-  }, []);
-
-  const onOverlayKey = (e: React.KeyboardEvent) => {
-    if (e.key === "Tab") {
-      e.preventDefault();
-      startRef.current?.focus();
-    }
-  };
+  const known = new Set(ready.map((a) => a.id));
+  const installed = gallery.filter((a) => a.detected_path && !known.has(a.id));
+  const none = ready.length === 0 && installed.length === 0;
 
   return (
-    <div
-      className="welcome-overlay"
-      role="dialog"
-      aria-modal="true"
-      aria-label="Welcome to Handover"
-      data-testid="welcome"
-      onKeyDown={onOverlayKey}
-    >
-      <div className="welcome-card">
-        <span className="welcome-mark">
-          <HandoverMark size={52} tile />
-        </span>
-        <h2>Welcome to Handover</h2>
-        <p className="welcome-lead">
-          Press <kbd>{glyph}</kbd> anywhere to pick a local agent and keep the
-          conversation going.
-        </p>
-
-        {showPicker && (
-          <>
-            <div className="welcome-pickers" data-testid="welcome-pickers">
-              <div className="welcome-picker-title">Detected Assistants</div>
-              <div className="welcome-picker-group">
-                {candidates.map((a) => (
-                  <button
-                    key={a.id}
-                    type="button"
-                    className={`welcome-agent${a.detected_path ? " detected" : ""}`}
-                    onClick={() => onAddAgent(a)}
-                    disabled={!a.detected_path}
-                    aria-label={
-                      a.detected_path ? `Add ${a.name}` : `${a.name} — not found`
-                    }
-                    title={
-                      a.detected_path
-                        ? `Add ${a.name} — it is already installed on this Mac`
-                        : `${a.name} was not found on this Mac — add it from Settings after installing`
-                    }
-                  >
-                    <span className="welcome-agent-logo">
-                      <AgentLogo id={a.id} size={17} />
-                    </span>
-                    <span className="welcome-agent-name">{a.name}</span>
-                    {a.signed_in === true && (
-                      <span className="chip ok">Signed in</span>
-                    )}
-                    {a.detected_path ? (
-                      <span className="welcome-agent-add">
-                        <Icon name="plus" size={11} />
-                        Add
-                      </span>
-                    ) : (
-                      <span className="chip off">Not found</span>
-                    )}
-                  </button>
-                ))}
-              </div>
-            </div>
-            <p className="welcome-hint">
-              Added agents appear right away. More options live in Settings → Agents.
-            </p>
-          </>
-        )}
-
-        <div className="welcome-features" aria-hidden="true">
-          <div className="welcome-feature">
-            <span className="welcome-feature-icon">
-              <Icon name="keyboard" size={16} />
-            </span>
-            <div className="welcome-feature-text">
-              <strong>Press {glyph} anywhere</strong>
-              <span>Opens directly to your unfolded agent list.</span>
-            </div>
-          </div>
-          <div className="welcome-feature">
-            <span className="welcome-feature-icon">
-              <Icon name="agentLocal" size={16} />
-            </span>
-            <div className="welcome-feature-text">
-              <strong>Resume live sessions</strong>
-              <span>Filter or use ↑↓ and ↵ to jump straight into chat.</span>
-            </div>
-          </div>
-          <div className="welcome-feature">
-            <span className="welcome-feature-icon">
-              <Icon name="shield" size={16} />
-            </span>
-            <div className="welcome-feature-text">
-              <strong>Local-first by design</strong>
-              <span>Nothing is uploaded; only your chosen agent sees your context.</span>
-            </div>
-          </div>
-        </div>
-
-        <div className="welcome-actions">
-          <button ref={startRef} type="button" className="btn primary" onClick={onDismiss}>
-            Start
+    <div className="welcome" role="dialog" aria-modal="true" aria-label="Welcome" data-testid="welcome">
+      <HandoverMark size={34} />
+      <h2>
+        Press <kbd>{formatShortcut(shortcut)}</kbd> from any app
+      </h2>
+      <p>
+        {none
+          ? "Handover passes your message to an AI agent on this computer. None was found yet."
+          : "Write a message, pick an agent, and carry on. Handover calls you back when it answers."}
+      </p>
+      {!none && (
+        <ul className="welcome-agents" aria-label="Agents on this computer">
+          {ready.map((a) => (
+            <li key={a.id}>
+              <span className="row-logo small">
+                <AgentLogo id={a.id} size={30} />
+              </span>
+              <span className="row-title">{a.name}</span>
+              <span className="row-status">Ready</span>
+            </li>
+          ))}
+          {installed.map((a) => (
+            <li key={a.id}>
+              <span className="row-logo small">
+                <AgentLogo id={a.id} size={30} />
+              </span>
+              <span className="row-title">{a.name}</span>
+              {a.configured ? (
+                <span className="row-status">Ready</span>
+              ) : (
+                <button
+                  type="button"
+                  className="btn"
+                  aria-label={`Add ${a.name}`}
+                  onClick={() => onAddAgent(a)}
+                >
+                  Add
+                </button>
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
+      <div className="status-actions">
+        {none && (
+          <button type="button" className="btn primary" onClick={onOpenSettings}>
+            Open Settings
           </button>
-        </div>
-        <p className="welcome-hint">
-          Press <kbd>{glyph}</kbd> again to start — no click needed.
-        </p>
+        )}
+        <button
+          ref={startRef}
+          type="button"
+          className={`btn${none ? "" : " primary"}`}
+          onClick={onDismiss}
+        >
+          Start
+        </button>
       </div>
     </div>
   );

@@ -22,6 +22,7 @@ export default defineConfig({
     globals: true,
     setupFiles: "./src/test/setup.ts",
     include: ["src/test/**/*.test.{ts,tsx}"],
-    css: false,
+    // Only the tokens are read, to check text contrast.
+    css: { include: [/tokens\.css/] },
   },
 });

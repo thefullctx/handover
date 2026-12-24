@@ -16,16 +16,22 @@ interface IconProps {
  * Brand mark ("the pass"): an H whose crossbar is a ball mid-pass. Drawn
  * inline so it follows the theme. By default it is the bare glyph in the
  * current text colour; `tile` renders the app-icon tile (white, ink glyph,
- * hairline rim) for the larger About / Welcome spots. Geometry matches
+ * hairline rim) for the larger About spot; `passing` moves the ball between
+ * the posts while an agent works. Geometry matches
  * brand/scripts/build.mjs.
  */
-export function HandoverMark({ size = 18, className, tile = false }: IconProps & { tile?: boolean }) {
+export function HandoverMark({
+  size = 18,
+  className,
+  tile = false,
+  passing = false,
+}: IconProps & { tile?: boolean; passing?: boolean }) {
   const cls = className ? `handover-mark ${className}` : "handover-mark";
   const glyph = (
     <>
       <rect x="30" y="26" width="16" height="68" rx="8" />
       <rect x="74" y="26" width="16" height="68" rx="8" />
-      <circle cx="60" cy="60" r="9" />
+      <circle className={passing ? "pass-ball" : undefined} cx="60" cy="60" r="9" />
     </>
   );
   if (tile) {
@@ -61,11 +67,12 @@ const AGENT_LOGO: Record<string, string> = {
   hermes: new URL("./assets/agent-logos/hermes.png", import.meta.url).href,
   omp: new URL("./assets/agent-logos/omp-icon.svg", import.meta.url).href,
   droid: new URL("./assets/agent-logos/droid.svg", import.meta.url).href,
+  opencode: new URL("./assets/agent-logos/opencode.svg", import.meta.url).href,
 };
 
 /** Agents whose logo is drawn light-on-transparent (needs a dark tile in
  *  both themes so the mark stays visible). */
-const LOGO_DARK_TILE: ReadonlySet<string> = new Set(["omp"]);
+const LOGO_DARK_TILE: ReadonlySet<string> = new Set(["omp", "opencode"]);
 
 /** An agent's official brand logo, or a neutral fallback icon. */
 export function AgentLogo({
@@ -96,6 +103,7 @@ const PATHS: Record<string, ReactElement> = {
       <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 1 1 0 4h-.09c-.66 0-1.25.4-1.51 1Z" />
     </>
   ),
+  stop: <rect x="6.5" y="6.5" width="11" height="11" rx="2" fill="currentColor" stroke="none" />,
   close: <path d="M6.5 6.5l11 11M17.5 6.5l-11 11" />,
   back: <path d="M14.5 5.5 8 12l6.5 6.5" />,
   chevronRight: <path d="M9.5 5.5 16 12l-6.5 6.5" />,

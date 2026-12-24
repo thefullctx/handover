@@ -1,55 +1,51 @@
 # Using the palette
 
-- **Hotkey**: press `⌘⇧A` (macOS) / `Super+Shift+A` (Linux) — the palette appears
-  with a clean composer (the clipboard is never read).
-- **Drag & drop**: drag a file or selected text onto the palette to capture it — text files
-  are read locally (≤ 1 MB, binary refused), images hand off by path, and a drop overlay
-  appears while dragging. Dropped context pre-fills the chat composer.
-- **Onboarding & cheat sheet**: the first launch shows a one-screen welcome (dismiss it by
-  pressing the hotkey again — taught by doing); press `?` on the agent list (with the filter empty) or the
-  keyboard icon in the header for the keyboard cheat sheet, also listed under Settings → General.
-- **Settings** — open from the menu bar (**Handover → Settings…**, `⌘,`), the tray icon
-  (**Settings…**), or the palette gear. General (appearance, **window opacity**,
-  shortcut, launch at startup, notifications, keyboard shortcuts), Agents,
-  Privacy, and About. Settings is created on demand (not at launch). On macOS the window
-  uses Overlay traffic-light chrome over the sidebar.
-- **The palette opens small**: just the header, the agent picker and a hint line. Opening
-  the picker grows it to fit the menu (about four agents; more scroll inside the menu),
-  and the chat stays at that size.
-- **Pick an agent** with the arrow keys and press `Enter` (or click). Every row is
-  logo + name + one status dot: **green** when the agent's process is actually running
-  (or its session is actively writing), **gray** when installed but idle, and **amber**
-  with a reason line when the binary is fine but its model provider is unreachable —
-  e.g. your local model server isn't up. On the right, a small detail says what you'd
-  resume into: `working`, `session · <time>` for a quiet session, or `installed` when
-  there is none yet. A blocked agent keeps its
-  `blocked · approve?` line (the pending question on hover); Approve/Deny live in the
-  chat's approval card. The lights refresh every few seconds while the palette is open —
-  start an agent in a terminal and watch it flip gray→green without closing anything.
-- **Chat** — the composer opens clean (the clipboard is never captured; dropped text/files
-  pre-fill it, editable, never sent silently): `Enter` sends verbatim (`Shift+Enter` is a
-  newline), and every message resumes the same session so the agent keeps the
-  conversation context. While waiting you see only a quiet thinking animation, then the
-  finished reply; progress text, thoughts and CLI banners the agent prints along the way
-  are never shown in the thread. Replies are formatted (lists, code blocks with **Copy**,
-  links that open in your browser). Hover a reply for **Copy**, **Retry** (sends the same
-  message again) and **Activity**; on the newest reply they are always shown. The exact
-  prompt each handoff sent is in its result panel under *Recent handoffs*.
+- **Hotkey**: press `⌘⇧A` (macOS) / `Super+Shift+A` (Linux) from any app. Press it again to hide
+  the palette and return to that app. It opens where you left it, or on the list after ten
+  minutes with nothing running. The clipboard is never read.
+- **Write first**: the message box is ready as soon as the palette opens. `Enter` hands the
+  message to the selected agent, exactly as you wrote it (`Shift+Enter` starts a new line).
+  With an empty box, `Enter` opens that agent's chat. The line at the bottom always says which.
+- **Choose an agent** with `↑↓`, a click, or `⌘1` to `⌘9`. Or type `@` and part of a name anywhere
+  in the message; the name is left out of what is sent. If nobody matches, it stays as text.
+- **The list** puts whoever needs you first:
+  - **Needs you**: waiting for your answer, with its question. The answer goes in its chat.
+  - **New reply**: it answered while you were elsewhere, with the first line.
+  - **Working**: on your message, or busy in its own session.
+  - **Ready**: what a send will do, such as *Continues your session from 1:43 PM* or *Starts a
+    new session*.
+  - **Unavailable**: its model provider can't be reached, with the reason.
 
-Agents you used most recently are listed first, then the default you chose in Settings →
-Agents — so next time you can usually go straight through: `⌘⇧A → Enter → Enter`.
+  Agents that aren't installed come last. Within a group, recently used agents come first, then
+  your default. Labels update while you look; the order only changes the next time you open the
+  list, so nothing moves under your cursor.
+- **Agents that can't take a message now** (waiting for you, working, or unavailable) don't get
+  it: their chat opens with your text in the reply box, to send when you choose.
+- **Drag & drop**: drop files or selected text anywhere on the palette. Text goes into the
+  message, files are attached below it: text files with their contents (up to 1 MB), images by
+  their path. A file that can't be read is refused with the reason.
+- **Unsent text is kept**: the list keeps its message when you hide the palette, and each chat
+  keeps its own.
+- **First launch** shows the agents found on your computer, with **Add** for those that aren't
+  set up yet, and the hotkey to press.
+- **Settings**: the gear, `⌘,`, or the menu bar icon. General (appearance, window opacity,
+  shortcut, launch at startup, notifications, all keyboard shortcuts), Agents, Privacy and
+  About. `?` in an empty message box goes straight to the shortcuts.
+
+Next time it is usually `⌘⇧A`, write, `Enter`.
 
 ## Handoff feedback
 
 You are never left wondering what happened after the handoff:
 
-- **Sending** — the in-flight turn shows a quiet thinking animation and a live elapsed timer
-  (`Codex is working · 12s`); the reply appears once the agent finishes. You can leave while you
-  wait: go back to the list, chat with another agent, or press the hotkey, and the reply is in that
-  agent's chat when you return. The raw output
-  stream is under **Activity** if you want it. Press `esc` twice
-  (chat → list → closed) to dismiss the palette — the handoff keeps running and a **native macOS notification** still fires on
-  completion (the banner belongs to Handover; clicking it activates the app, not Script Editor).
+- **Working**: the chat shows how long the agent has been at it, and the reply as it arrives
+  (Claude Code writes it word by word, other agents send it whole). You can write your next
+  message meanwhile. Go back to the list, chat with another agent, or press the hotkey: the
+  agent carries on, a **native notification** tells you when it answers, and the reply is in
+  that agent's chat, which is kept until you quit Handover.
+- **Stop** — ends the agent's work, including anything it started. It gets two seconds to finish
+  cleanly, then it is closed. Text that had arrived stays in the chat, marked *Stopped*, and the
+  session is kept, so you can carry on with a new message.
 - **Activity** — every exchange carries its own collapsible **Activity** section (in the line
   under the reply) holding the raw agent output plus a phase
   timeline (Sending context → Agent responding → Wrapping up) and real measurements: the rendered
@@ -58,16 +54,13 @@ You are never left wondering what happened after the handoff:
   "Agent responding", and output that goes quiet for 3s is "Wrapping up" — reverting the moment
   output resumes, so a slow agent never looks finished. Every number is measured (prompt bytes in
   Rust, response/output timings from the event stream); nothing is estimated.
-- **Completed** — the turn stays in the thread: the outcome (success/failure, agent, duration,
-  human title) with the agent's **answer** as readable text, and raw stdout/stderr behind a
-  disclosure. You can keep chatting in the same thread instead of starting over. The full
-  **result panel** (Copy answer · Copy prompt · Send follow-up · Repeat with another agent ·
-  Close) is one click away from *Recent handoffs*. Errors are plain-language and offer
-  **Retry** — never raw stack traces.
-- **Recent handoffs** — the tray/menu-bar menu has a *Recent Handoffs* submenu (most recent 10,
-  session-only), and the palette's history view groups entries by **Today / Yesterday** with
-  per-row **open · retry · duplicate · copy result · send to another agent**, plus a **Clear
-  history** action. History is in-memory and dies with the app; persisted history (SQLite +
-  retention) is planned.
+- **Answers** are formatted (lists, code blocks with **Copy**, links that open in your browser).
+  The line below has **Copy**, **Ask again** (sends the same message once more), the time and how
+  long it took. A failure says what went wrong in plain words, with the agent's output one click
+  away.
+- **History** (`⌘Y`): your last 10 messages of this run, searchable. Open one to keep chatting,
+  copy the answer, ask again, or send it to another agent, and to see the exact text that was
+  sent. The menu bar icon lists them too. History is in memory only and goes when you quit;
+  persisted history (SQLite + retention) is planned.
 
 ← [Back to the README](../README.md)

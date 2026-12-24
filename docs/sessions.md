@@ -4,13 +4,10 @@ Handover is also a *window onto* your agents, not just a door into them. When an
 stores its sessions on disk, Handover discovers them **from filenames + mtimes only** and
 shows you where the work is:
 
-- **Status**: the dropdown groups agents under **Running now** — an agent appears there
-  only while its **process is actually running** (or its session is actively writing), never
-  merely because a session file exists. Each row is logo + name + one status dot: **green**
-  when running (bright while actively writing, steady when the process is open but quiet),
-  **gray** once the process is gone, **amber** when the binary is fine but its model provider
-  is unreachable, plus `blocked · approve?` when parked at a permission prompt. The lights
-  refresh live while the palette is open.
+- **Status**: The
+  palette says what each agent is doing: *Needs you* when parked at a permission prompt,
+  *Working*, *Ready* with the session a send would continue, or *Unavailable* when its model
+  provider can't be reached. Labels refresh live while the palette is open.
 - **Resume by id**: sending into a live session runs the agent's *resume* command with the
   session id (`codex exec resume <id> …`, `omp -p … -r <id>`, `hermes chat -Q -q … --reasoning none --resume <id>`,
   …) — the reply lands in the conversation you're already having, then comes back to the
